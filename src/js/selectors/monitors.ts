@@ -1,5 +1,5 @@
 import { getPadTravel, getPictureSize } from "../constants/monitors";
-import type { AppId, Cursor, DeskState, MonitorState } from "../types";
+import type { AppId, Cursor, DeskState, MonitorState, Point } from "../types";
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
@@ -39,6 +39,26 @@ export function getCursor(state: DeskState): Cursor | null {
     });
 
     return nearest;
+}
+
+// The opposite of getCursor: where the mouse has to be on its pad for the
+// cursor to be at a point of a screen's picture. Used when a screen is touched.
+export function getMousePositionFor(state: DeskState, monitorId: number, point: Point): Point | null {
+    const monitor = state.monitors.find(candidate => candidate.id === monitorId);
+    if (!monitor) {
+        return null;
+    }
+    const size = getPictureSize(monitor);
+    const travel = getPadTravel(state.monitors.length);
+    const desktop = getDesktopSize(state.monitors);
+    const onDesktop = {
+        x: monitor.x + clamp(point.x, 0, size.width - 1),
+        y: monitor.y + clamp(point.y, 0, size.height - 1),
+    };
+    return {
+        x: desktop.width > 1 ? (onDesktop.x / (desktop.width - 1)) * travel.x : 0,
+        y: desktop.height > 1 ? (onDesktop.y / (desktop.height - 1)) * travel.y : 0,
+    };
 }
 
 // The room is dark when there is a lamp and it is switched off.

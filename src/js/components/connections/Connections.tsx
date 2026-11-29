@@ -5,6 +5,7 @@ import styled, { keyframes } from "styled-components";
 import { onAction } from "../../inspector/log";
 import { useAppSelector } from "../../store/hooks";
 import type { ConnectionStyle, DeskState, Point } from "../../types";
+import { getShownScale } from "../desk/scale";
 import { reduxColor } from "../theme";
 import type { ReduxTone } from "../theme";
 
@@ -114,17 +115,19 @@ function linePath(style: ConnectionStyle, from: Point, to: Point) {
 
 function measure(desk: HTMLElement): Layout {
     const deskRect = desk.getBoundingClientRect();
+    // On a small screen the desk is shown scaled down; this is drawn inside it, at full size.
+    const scale = getShownScale(desk);
     const anchors: Record<string, Point> = {};
     desk.querySelectorAll<HTMLElement>("[data-node]").forEach(element => {
         const rect = element.getBoundingClientRect();
         const isStore = element.dataset.node === STORE_NODE;
         // Cables leave the store at its bottom and enter a device at its top.
         anchors[element.dataset.node ?? ""] = {
-            x: Math.round(rect.left + rect.width / 2 - deskRect.left),
-            y: Math.round((isStore ? rect.bottom : rect.top) - deskRect.top),
+            x: Math.round((rect.left + rect.width / 2 - deskRect.left) / scale),
+            y: Math.round(((isStore ? rect.bottom : rect.top) - deskRect.top) / scale),
         };
     });
-    return { width: Math.round(deskRect.width), height: Math.round(deskRect.height), anchors };
+    return { width: desk.offsetWidth, height: desk.offsetHeight, anchors };
 }
 
 const sameLayout = (a: Layout, b: Layout) => JSON.stringify(a) === JSON.stringify(b);

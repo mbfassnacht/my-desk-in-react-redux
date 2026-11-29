@@ -31,6 +31,7 @@ const Root = styled.div`
     right: 14px;
     z-index: 1001;
     width: 300px;
+    max-width: calc(100vw - 28px);
     font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
     font-size: 13px;
     color: #e8eaf0;
@@ -45,6 +46,16 @@ const Root = styled.div`
 const Bar = styled.div`
     display: flex;
     justify-content: flex-end;
+
+    /* A phone has no room for the words: the buttons get smaller there. */
+    @media (max-width: 420px) {
+        font-size: 12px;
+
+        button {
+            margin-left: 5px;
+            padding: 8px 10px;
+        }
+    }
 `;
 
 const Toggle = styled.button<{ $primary?: boolean }>`

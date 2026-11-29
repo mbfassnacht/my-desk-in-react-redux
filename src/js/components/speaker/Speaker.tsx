@@ -3,7 +3,7 @@ import { turnKnob } from "../../actions/index";
 import { MAX_VOLUME } from "../../constants/apps";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import type { Side } from "../../types";
-import { PARTY_COLORS, dimmedInTheDark } from "../theme";
+import { PARTY_COLORS, castShadow, dimmedInTheDark } from "../theme";
 
 // One pulse per volume level: the louder, the bigger.
 const PULSES = [
@@ -35,8 +35,21 @@ const Cabinet = styled.div`
     border-radius: 6px;
     background-color: #1d1d21;
     background-image: linear-gradient(90deg, #6a4424 0px, #7d5330 6px, #17171a 6px, #2b2b30 34px, #17171a 62px, #7d5330 62px, #6a4424 68px);
-    box-shadow: 0 8px 10px rgba(0, 0, 0, 0.45);
+    box-shadow: ${castShadow(1.3, 8, 10, 0.5)};
     ${dimmedInTheDark(0.6)}
+    transition: filter 0.4s, box-shadow 0.4s;
+
+    /* The top of the cabinet, seen slightly from above. */
+    &::before {
+        content: '';
+        position: absolute;
+        top: -7px;
+        left: 0;
+        right: 0;
+        height: 8px;
+        clip-path: polygon(10% 0, 90% 0, 100% 100%, 0 100%);
+        background-image: linear-gradient(90deg, #8a5c36 0%, #8a5c36 12%, #3a3a40 12%, #3a3a40 88%, #8a5c36 88%);
+    }
 
     /* Feet */
     &::after {

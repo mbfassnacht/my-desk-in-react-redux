@@ -21,6 +21,14 @@ const Ribbon = styled.a`
     &:hover {
         background-color: #008f00;
     }
+
+    /* Smaller on a phone, where the buttons in the other corner need the room. */
+    @media (max-width: 700px) {
+        top: 20px;
+        left: -66px;
+        font-size: 10px;
+        padding: 3px 0;
+    }
 `;
 
 export default function ForkRibbon() {

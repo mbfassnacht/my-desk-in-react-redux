@@ -1,5 +1,5 @@
 import styled, { keyframes } from "styled-components";
-import { dimmedInTheDark } from "../theme";
+import { shapedShadow } from "../theme";
 
 // Things that are on the desk only to make it yours. They do not talk to the store.
 
@@ -24,8 +24,7 @@ const PlantRoot = styled.div`
     align-items: center;
     width: 96px;
     margin: 20px 6px 5px 6px;
-    filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.3));
-    ${dimmedInTheDark(0.5)}
+    ${shapedShadow(0.5, 1.2, 6, 5)}
 `;
 
 const Leaves = styled.div`
@@ -79,8 +78,7 @@ const CactusRoot = styled.div`
     align-items: center;
     width: 56px;
     margin: 20px 14px 24px 14px;
-    filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.35));
-    ${dimmedInTheDark(0.5)}
+    ${shapedShadow(0.5, 0.6, 6, 5)}
 `;
 
 const CactusBody = styled.div`
@@ -146,8 +144,7 @@ const BooksRoot = styled.div`
     flex-direction: column;
     align-items: center;
     margin: 20px 16px 24px 16px;
-    filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.35));
-    ${dimmedInTheDark(0.5)}
+    ${shapedShadow(0.5, 0.6, 6, 5)}
 `;
 
 const Book = styled.div<{ $width: number; $color: string; $shift: number }>`
@@ -196,8 +193,7 @@ export function Books() {
 /* Photo frame: a wooden frame with a small landscape, standing on the desk. */
 const FrameRoot = styled.div`
     margin: 20px 12px 5px 12px;
-    filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.35));
-    ${dimmedInTheDark(0.5)}
+    ${shapedShadow(0.5, 1.0, 6, 5)}
 `;
 
 const FrameBorder = styled.div`

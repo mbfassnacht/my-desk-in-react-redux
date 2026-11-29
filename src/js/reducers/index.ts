@@ -70,6 +70,7 @@ export const initialState: DeskState = {
     lampOn: true,
     coffee: MUG_SIPS,
     caffeine: 0,
+    spill: false,
     inspector: { connections: "cables", log: false },
 };
 
@@ -240,6 +241,10 @@ function checkEasterEggs(state: DeskState): DeskState {
 function pressKey(state: DeskState, key: string): DeskState {
     if (state.power !== POWER_ON || typeof key !== "string") {
         return state;
+    }
+    // Coffee in the keyboard: the keys stick until it has been wiped.
+    if (state.spill) {
+        return withSound(state, "error");
     }
     if (state.screensaver) {
         return { ...state, screensaver: false };
@@ -549,6 +554,10 @@ function rootReducer(state: DeskState = initialState, action: Action): DeskState
             return { ...state, lampOn: !state.lampOn };
 
         case types.SIP_COFFEE:
+            // A mug lying in its puddle is neither drunk from nor refilled.
+            if (state.spill) {
+                return state;
+            }
             if (state.coffee === 0) {
                 return { ...state, coffee: MUG_SIPS };
             }
@@ -556,6 +565,17 @@ function rootReducer(state: DeskState = initialState, action: Action): DeskState
 
         case types.CAFFEINE_WORE_OFF:
             return { ...state, caffeine: 0 };
+
+        // One device changing how another behaves: the mug empties itself
+        // over the desk, and from then on the keyboard does not type.
+        case types.SPILL_COFFEE:
+            if (!state.items.mug || state.coffee === 0 || state.spill) {
+                return state;
+            }
+            return { ...state, coffee: 0, spill: true };
+
+        case types.WIPE_SPILL:
+            return state.spill ? { ...state, spill: false } : state;
 
         case types.SET_CONNECTIONS:
             return CONNECTION_STYLES.some(style => style.id === action.payload.style)

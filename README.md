@@ -28,8 +28,9 @@ The desk is made to learn React and Redux, so it shows what Redux does:
 - **Desktop apps**: Notes, Bug Hunt (mouse game), Type Rush (typing game) and Camera (shows your webcam, with your permission).
 - **Speakers**: every sound plays through them. Each has a volume knob for its own channel.
 - **Camera**: the lens follows your cursor and the light turns on while the Camera app is open.
-- **Lamp and mug**: the lamp lights the room. Three sips of coffee make the cursor shake for a while.
+- **Lamp and mug**: the lamp lights the room, and everything on the desk throws its shadow away from it: drag the lamp to the other end and the shadows turn. Three sips of coffee make the cursor shake for a while. Move the mug gently: dragged around too fast it falls over, and with coffee in the keyboard nothing types until you wipe it up. That is one device changing how another behaves, with a single action.
 - **Rearrange**: drag any device by the grip in its top left corner.
+- **Phones and small windows**: the desk never falls apart and the page never scrolls. When the window is too narrow or too low for the scene, the whole scene is drawn smaller until it fits. On a touch screen the screens are touch screens (tap what you want to click; tap a dark monitor to switch it on), and touching the desk's keyboard brings up the phone's own keyboard. Turn the phone sideways or pinch to zoom for a closer look.
 - **Easter eggs**: there are a few. Try typing a word for a celebration, a famous cheat code with the arrow keys, leaving the computer idle, or being rough with the power button.
 
 ## FOR DEVELOPERS
@@ -88,6 +89,7 @@ Every device is a functional component that only dispatches actions or reads the
 - `src/js/share` builds and reads share links, and renders the picture of the desk.
 - `src/js/inspector` works out, for each action, who dispatched it and which devices re-render (`inspect.ts`), and keeps the action log. It is fed by `src/js/middleware/inspector.ts`.
 - `src/js/persistence` saves the state to local storage and checks it field by field when reading it back.
+- `src/js/components/desk/scale.ts` explains the scaling on small screens. Anything that measures positions on the page has to divide by that scale.
 - `src/js/components` has one folder per device. Styles live next to the component as styled-components; the desk passes the state of the room (dark, party mode, desk type) to all of them through the styled-components theme.
 
 ### Adding a device

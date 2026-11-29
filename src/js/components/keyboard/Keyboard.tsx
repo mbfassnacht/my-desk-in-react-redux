@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import styled, { css, keyframes } from "styled-components";
-import { keyPress } from "../../actions/index";
+import { keyPress, wipeSpill } from "../../actions/index";
 import { getKeyRows } from "../../constants/keyboard";
 import type { KeyAccent } from "../../constants/keyboard";
 import { KEY_DELETE, KEY_RETURN } from "../../constants/keys";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import type { KeyboardType } from "../../types";
-import { PARTY_COLORS, dimmedInTheDark } from "../theme";
+import { DeskScaleContext } from "../desk/scale";
+import { PARTY_COLORS, castShadow, dimmedInTheDark } from "../theme";
 
 type KeyKind = KeyAccent | "plain";
+
+// Below this scale the keys are too small for a finger, and the phone's own keyboard is used.
+const FINGER_SIZED_SCALE = 0.75;
+// What the hidden text field holds, so that the phone's backspace always has something to delete.
+const FILLER = " ";
 
 // Real keys whose name differs from the value of the key on this keyboard.
 const PHYSICAL_KEYS: Record<string, string> = {
@@ -43,7 +50,7 @@ const LOOKS: Record<KeyboardType, Look> = {
             border-radius: 10px;
             background-color: #2d2f35;
             background-image: linear-gradient(#41444c, #23252a);
-            box-shadow: inset 0 1px 0 #6a6e78, 0 6px 0 #15161a, 0 14px 14px rgba(0, 0, 0, 0.4);
+            box-shadow: inset 0 1px 0 #6a6e78, 0 6px 0 #15161a, ${castShadow(0.7, 14, 12, 0.4)};
         `,
         caps: {
             plain: ["#a69f8d", "#fdfaf1", "#e2dac8", "#8a8372", "#3b3a36"],
@@ -61,7 +68,7 @@ const LOOKS: Record<KeyboardType, Look> = {
             border-radius: 8px;
             background-color: #c9ccd3;
             background-image: linear-gradient(#e6e8ec, #b4b7be);
-            box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 #8b8e95, 0 8px 10px rgba(0, 0, 0, 0.35);
+            box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 #8b8e95, ${castShadow(0.5, 7, 9, 0.35)};
         `,
         caps: {
             plain: ["#b9bcc4", "#ffffff", "#f3f4f6", "#aeb1b9", "#4a4d55"],
@@ -79,7 +86,7 @@ const LOOKS: Record<KeyboardType, Look> = {
             border-radius: 14px 14px 8px 8px;
             background-color: #d3c8ad;
             background-image: linear-gradient(#e6dcc3, #b9ad90);
-            box-shadow: inset 0 2px 0 #f4ecd8, 0 8px 0 #8f8468, 0 16px 14px rgba(0, 0, 0, 0.4);
+            box-shadow: inset 0 2px 0 #f4ecd8, 0 8px 0 #8f8468, ${castShadow(0.8, 16, 12, 0.4)};
         `,
         caps: {
             plain: ["#c9b88a", "#4a4640", "#1f1d1a", "#0c0b0a", "#f4ecd8"],
@@ -109,6 +116,7 @@ const partyUnderglow = keyframes`
 
 // As wide as its widest row, which depends on the language.
 const Case = styled.div<{ $type: KeyboardType }>`
+    position: relative;
     margin: 20px;
     padding: 10px;
     font-size: 10px;
@@ -182,16 +190,105 @@ const Key = styled.li<{ $type: KeyboardType; $kind: KeyKind; $width: number; $he
     `}
 `;
 
+// Receives what is typed on a phone's own keyboard. It is there but cannot be seen.
+const PhoneInput = styled.textarea`
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    resize: none;
+    /* Taps go to the keyboard itself, which decides whether to bring this up. */
+    pointer-events: none;
+    /* Below 16px, phones zoom the page in when a text field gets the focus. */
+    font-size: 16px;
+`;
+
+// Coffee from a knocked over mug. It covers the keys, so none of them can be
+// pressed until it is wiped away with a click.
+const Coffee = styled.button`
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background-color: transparent;
+    background-image:
+        radial-gradient(ellipse 34% 46% at 22% 58%, rgba(90, 50, 22, 0.82) 0%, rgba(90, 50, 22, 0.82) 60%, transparent 62%),
+        radial-gradient(ellipse 22% 30% at 46% 34%, rgba(90, 50, 22, 0.7) 0%, rgba(90, 50, 22, 0.7) 60%, transparent 62%),
+        radial-gradient(ellipse 9% 13% at 62% 70%, rgba(90, 50, 22, 0.75) 0%, rgba(90, 50, 22, 0.75) 60%, transparent 62%),
+        radial-gradient(ellipse 5% 8% at 74% 40%, rgba(90, 50, 22, 0.7) 0%, rgba(90, 50, 22, 0.7) 60%, transparent 62%);
+    font: inherit;
+    cursor: pointer;
+`;
+
+const CoffeeNote = styled.span`
+    padding: 5px 12px;
+    border-radius: 12px;
+    background-color: rgba(20, 23, 29, 0.9);
+    color: #ffffff;
+    font-size: 11px;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
+`;
+
 export default function Keyboard() {
     const { type, language } = useAppSelector(state => state.keyboard);
+    const spilled = useAppSelector(state => state.spill);
     const dispatch = useAppDispatch();
     const [heldKeys, setHeldKeys] = useState<Record<string, boolean>>({});
     const rows = useMemo(() => getKeyRows(language), [language]);
     const values = useMemo(() => new Set(rows.flat().map(key => key.value)), [rows]);
+    const scale = useContext(DeskScaleContext);
+    const phoneInput = useRef<HTMLTextAreaElement>(null);
+
+    // On a small touch screen, touching the keyboard brings up the phone's own
+    // keyboard and what is typed there arrives as key presses. The text field
+    // is always emptied again: only the key presses matter.
+    useEffect(() => {
+        const field = phoneInput.current;
+        if (!field) {
+            return;
+        }
+        const press = (character: string) => {
+            const value = values.has(character) ? character : character.toUpperCase();
+            if (values.has(value)) {
+                dispatch(keyPress(value));
+            }
+        };
+        const onInput = (event: Event) => {
+            const { inputType, data } = event as InputEvent;
+            if (inputType.startsWith("delete")) {
+                dispatch(keyPress(KEY_DELETE));
+            } else if (inputType === "insertLineBreak" || data === "\n") {
+                dispatch(keyPress(KEY_RETURN));
+            } else {
+                Array.from(data ?? "").forEach(press);
+            }
+            field.value = FILLER;
+        };
+
+        field.value = FILLER;
+        field.addEventListener("input", onInput);
+        return () => field.removeEventListener("input", onInput);
+    }, [dispatch, values]);
+
+    const usesPhoneKeyboard = (event: MouseEvent) => (
+        (event.nativeEvent as PointerEvent).pointerType === "touch" && scale < FINGER_SIZED_SCALE
+    );
 
     // Typing on the real keyboard presses the matching key on this one, if it has it.
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
+            // What is typed into the hidden text field arrives through its input event.
+            if (event.target === phoneInput.current) {
+                return;
+            }
             const value = toKeyValue(event, values);
             if (event.metaKey || event.ctrlKey || event.altKey || !values.has(value)) {
                 return;
@@ -217,7 +314,42 @@ export default function Keyboard() {
     }, [dispatch, values]);
 
     return (
-        <Case $type={type} data-node="keyboard" data-keyboard data-keyboard-type={type} data-keyboard-language={language}>
+        <Case
+            $type={type}
+            data-node="keyboard"
+            data-keyboard
+            data-keyboard-type={type}
+            data-keyboard-language={language}
+            data-sticky={spilled}
+            onClick={event => {
+                if (usesPhoneKeyboard(event)) {
+                    phoneInput.current?.focus();
+                }
+            }}
+        >
+            <PhoneInput
+                ref={phoneInput}
+                aria-label="Type on the desk's keyboard"
+                autoCapitalize="characters"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                tabIndex={-1}
+                data-phone-input
+            />
+            {spilled && (
+                <Coffee
+                    type="button"
+                    data-wipe
+                    onClick={event => {
+                        // Not a press of the keyboard below.
+                        event.stopPropagation();
+                        dispatch(wipeSpill("keyboard"));
+                    }}
+                >
+                    <CoffeeNote>Coffee in the keys! Click to wipe</CoffeeNote>
+                </Coffee>
+            )}
             {rows.map((row, rowIndex) => (
                 <Row key={rowIndex}>
                     {row.map(key => (
@@ -227,7 +359,12 @@ export default function Keyboard() {
                             $kind={key.accent ?? "plain"}
                             $width={key.width ?? 15}
                             $held={Boolean(heldKeys[key.value])}
-                            onClick={() => dispatch(keyPress(key.value))}
+                            onClick={event => {
+                                // Too small to hit with a finger: the phone's keyboard takes over.
+                                if (!usesPhoneKeyboard(event)) {
+                                    dispatch(keyPress(key.value));
+                                }
+                            }}
                         >
                             {key.label ?? key.value}
                         </Key>

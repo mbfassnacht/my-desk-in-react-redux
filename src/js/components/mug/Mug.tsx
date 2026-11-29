@@ -1,8 +1,8 @@
 import styled, { keyframes } from "styled-components";
-import { sipCoffee } from "../../actions/index";
+import { sipCoffee, wipeSpill } from "../../actions/index";
 import { MUG_SIPS } from "../../constants/apps";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
-import { dimmedInTheDark } from "../theme";
+import { castShadow, dimmedInTheDark } from "../theme";
 
 const rise = keyframes`
     from { transform: translateY(8px); opacity: 0; }
@@ -11,7 +11,13 @@ const rise = keyframes`
 `;
 
 // A glass mug on a cork coaster, so the coffee level stays visible.
+const spread = keyframes`
+    from { transform: scale(0.1); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+`;
+
 const Root = styled.div`
+    position: relative;
     margin: 20px 34px 24px 14px;
     cursor: pointer;
     ${dimmedInTheDark(0.5)}
@@ -36,7 +42,27 @@ const Wisp = styled.span`
     }
 `;
 
-const Cup = styled.div`
+// The coffee that left the mug when it fell over, running off towards the keyboard.
+const Puddle = styled.div`
+    position: absolute;
+    left: 30px;
+    bottom: -14px;
+    width: 120px;
+    height: 34px;
+    border-radius: 48% 52% 55% 45% / 60% 50% 50% 40%;
+    background-color: #5a3216;
+    background-image: radial-gradient(ellipse at 30% 35%, rgba(255, 255, 255, 0.28) 0%, transparent 45%);
+    box-shadow: 34px 10px 0 -9px #5a3216, 62px -6px 0 -11px #5a3216, inset 0 -3px 4px rgba(0, 0, 0, 0.25);
+    opacity: 0.92;
+    transform-origin: left center;
+    animation: ${spread} 0.5s ease-out;
+`;
+
+// Falls onto its side when the coffee is spilled.
+const Cup = styled.div<{ $tipped: boolean }>`
+    transform-origin: bottom right;
+    transform: ${({ $tipped }) => ($tipped ? "rotate(88deg) translate(-4px, 6px)" : "none")};
+    transition: transform 0.25s ease-in;
     position: relative;
     display: flex;
     align-items: flex-end;
@@ -47,7 +73,7 @@ const Cup = styled.div`
     border-top-width: 1px;
     border-radius: 2px 2px 9px 9px;
     background-color: rgba(255, 255, 255, 0.28);
-    box-shadow: 0 5px 6px rgba(0, 0, 0, 0.35);
+    box-shadow: ${castShadow(0.7, 5, 6, 0.35)};
 
     /* Coaster */
     &::before {
@@ -99,16 +125,25 @@ const MugHandle = styled.div`
 
 export default function Mug() {
     const coffee = useAppSelector(state => state.coffee);
+    const spilled = useAppSelector(state => state.spill);
     const dispatch = useAppDispatch();
     const hasCoffee = coffee > 0;
+    const hint = spilled ? "Wipe up the coffee" : hasCoffee ? "Take a sip (and move it gently)" : "Refill the mug";
 
     return (
-        <Root data-node="mug" title={hasCoffee ? "Take a sip" : "Refill the mug"} onClick={() => dispatch(sipCoffee())}>
+        <Root
+            data-node="mug"
+            data-mug
+            data-spilled={spilled}
+            title={hint}
+            onClick={() => dispatch(spilled ? wipeSpill("mug") : sipCoffee())}
+        >
             <Steam>
                 {hasCoffee && <Wisp />}
                 {hasCoffee && <Wisp />}
             </Steam>
-            <Cup>
+            {spilled && <Puddle data-puddle />}
+            <Cup $tipped={spilled}>
                 <Coffee $empty={!hasCoffee} style={{ height: `${(coffee / MUG_SIPS) * 100}%` }} />
                 <MugHandle />
             </Cup>

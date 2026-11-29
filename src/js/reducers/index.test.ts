@@ -3,7 +3,7 @@ import rootReducer, { initialState } from './index';
 import type { Action } from '../actions/types';
 import type { DeskState } from '../types';
 import * as actions from '../actions/index';
-import { getCursor, isRoomDark } from '../selectors/monitors';
+import { getCursor, getMousePositionFor, isRoomDark } from '../selectors/monitors';
 import { getSetup, encodeSetup, decodeSetup, readSetupFromHash } from '../share/setup';
 import { DESK_NORMAL, DESK_STANDING } from '../constants/desk';
 import { parseSavedState, serializeState } from '../persistence/storage';
@@ -652,5 +652,79 @@ describe('a laptop instead of a tower', () => {
         const none = JSON.parse(serializeState(state));
         none.state.items.laptop = false;
         expect(parseSavedState(JSON.stringify(none))?.power).toBe(POWER_OFF);
+    });
+});
+
+describe('touching a screen', () => {
+    it('puts the mouse where the cursor ends up under the finger, on any screen and arrangement', () => {
+        let state = run(
+            booted(), actions.addMonitor(), actions.resizeMonitor(2, 'large'), actions.rotateMonitor(2), actions.toggleItem('laptop'),
+            actions.layoutMonitors({ 1: { x: 0, y: 120 }, 2: { x: 430, y: 0 }, 0: { x: 760, y: 300 } })
+        );
+        const touches: [number, { x: number; y: number }][] = [
+            [1, { x: 0, y: 0 }], [1, { x: 379, y: 199 }], [1, { x: 123, y: 45 }],
+            [2, { x: 10, y: 400 }], [2, { x: 239, y: 459 }], [LAPTOP_ID, { x: 150, y: 90 }], [LAPTOP_ID, { x: 299, y: 179 }],
+        ];
+        touches.forEach(([monitorId, point]) => {
+            const position = getMousePositionFor(state, monitorId, point)!;
+            state = rootReducer(state, actions.moveMouse(position));
+            expect(getCursor(state)).toEqual({ monitorId, ...point });
+        });
+        // A touch outside the picture counts as its edge, and an unknown screen as nothing.
+        expect(getCursor(rootReducer(state, actions.moveMouse(getMousePositionFor(state, 1, { x: -50, y: 900 })!)))).toEqual({ monitorId: 1, x: 0, y: 199 });
+        expect(getMousePositionFor(state, 99, { x: 1, y: 1 })).toBe(null);
+    });
+});
+
+describe('spilling the coffee', () => {
+    const typing = () => run(booted(), actions.openApp(APP_NOTES, 1));
+
+    it('empties the mug over the desk, and then the keyboard does not type', () => {
+        let state = type(typing(), 'A');
+        state = rootReducer(state, actions.spillCoffee());
+        expect([state.spill, state.coffee]).toEqual([true, 0]);
+        state = type(state, 'BC');
+        expect(state.editorText).toBe('A');
+        expect(state.sound.name).toBe('error');
+        // The mouse is not bothered by coffee.
+        expect(rootReducer(state, actions.mouseClick('left')).click.id).toBe(1);
+    });
+
+    it('works again once it has been wiped, from either end', () => {
+        const spilled = run(typing(), actions.spillCoffee());
+        expect(type(rootReducer(spilled, actions.wipeSpill('keyboard')), 'OK').editorText).toBe('OK');
+        expect(type(rootReducer(spilled, actions.wipeSpill('mug')), 'OK').editorText).toBe('OK');
+        expect(rootReducer(initialState, actions.wipeSpill('mug'))).toBe(initialState);
+    });
+
+    it('needs coffee in a mug that is on the desk, and only happens once', () => {
+        const empty = run(initialState, actions.sipCoffee(), actions.sipCoffee(), actions.sipCoffee());
+        expect(rootReducer(empty, actions.spillCoffee()).spill).toBe(false);
+        expect(run(initialState, actions.toggleItem('mug'), actions.spillCoffee()).spill).toBe(false);
+        const spilled = rootReducer(initialState, actions.spillCoffee());
+        expect(rootReducer(spilled, actions.spillCoffee())).toBe(spilled);
+    });
+
+    it('leaves the mug lying until the coffee is wiped, then it can be refilled', () => {
+        let state = run(initialState, actions.spillCoffee(), actions.sipCoffee());
+        expect([state.spill, state.coffee, state.caffeine]).toEqual([true, 0, 0]);
+        state = run(state, actions.wipeSpill('mug'), actions.sipCoffee());
+        expect([state.spill, state.coffee]).toEqual([false, 3]);
+    });
+
+    it('shows the mug changing what the keyboard does', () => {
+        const state = typing();
+        const spilling = inspectAction(actions.spillCoffee(), state, rootReducer(state, actions.spillCoffee()));
+        expect(spilling).toEqual({ source: 'mug', receivers: ['keyboard', 'mug'], changed: ['coffee', 'spill'] });
+        const spilled = rootReducer(state, actions.spillCoffee());
+        const wiping = inspectAction(actions.wipeSpill('keyboard'), spilled, rootReducer(spilled, actions.wipeSpill('keyboard')));
+        expect(wiping).toEqual({ source: 'keyboard', receivers: ['keyboard', 'mug'], changed: ['spill'] });
+    });
+
+    it('is still there after coming back', () => {
+        expect(parseSavedState(serializeState(rootReducer(initialState, actions.spillCoffee())))?.spill).toBe(true);
+        const old = JSON.parse(serializeState(initialState));
+        delete old.state.spill;
+        expect(parseSavedState(JSON.stringify(old))?.spill).toBe(false);
     });
 });

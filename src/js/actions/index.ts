@@ -101,6 +101,16 @@ export function sipCoffee() {
     return { type: types.SIP_COFFEE };
 }
 
+// The mug was moved too fast and fell over.
+export function spillCoffee() {
+    return { type: types.SPILL_COFFEE };
+}
+
+// by: where the cloth was used, at the keyboard or at the puddle by the mug.
+export function wipeSpill(by: "keyboard" | "mug") {
+    return { type: types.WIPE_SPILL, payload: { by } };
+}
+
 export function caffeineWoreOff() {
     return { type: types.CAFFEINE_WORE_OFF };
 }

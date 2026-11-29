@@ -79,9 +79,10 @@ function embedImages(element: HTMLElement, clone: HTMLElement) {
 }
 
 async function buildSvg(element: HTMLElement): Promise<Picture> {
-    const rect = element.getBoundingClientRect();
-    const width = Math.ceil(rect.width);
-    const height = Math.ceil(rect.height);
+    // The size it is laid out at: on a small screen the desk is shown scaled
+    // down, but its picture is taken at full size.
+    const width = element.offsetWidth;
+    const height = element.offsetHeight;
     const clone = element.cloneNode(true) as HTMLElement;
     freezeVideos(element, clone);
     await embedImages(element, clone);

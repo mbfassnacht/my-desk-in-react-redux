@@ -1,11 +1,15 @@
 import { useEffect, useRef } from "react";
-import { shallowEqual } from "react-redux";
+import type { PointerEvent } from "react";
+import { shallowEqual, useStore } from "react-redux";
+import { mouseClick, moveMouse } from "../../actions/index";
 import styled, { css, keyframes } from "styled-components";
 import { POWER_OFF, POWER_ON } from "../../constants/power";
 import { JITTER_SIPS } from "../../constants/apps";
 import { displayNode } from "../../inspector/inspect";
-import { getCursor } from "../../selectors/monitors";
-import { useAppSelector } from "../../store/hooks";
+import { getShownScale } from "../desk/scale";
+import { getCursor, getMousePositionFor } from "../../selectors/monitors";
+import { useAppDispatch, useAppSelector } from "../../store/hooks";
+import type { DeskState } from "../../types";
 import Screen from "../screen/Screen";
 import cursorIcon from "../../../svg/cursor.svg";
 
@@ -106,8 +110,10 @@ const CursorImage = styled.img<{ $jittery: boolean }>`
 // Finds the topmost clickable element on a screen under a point of its picture.
 function findTarget(frame: HTMLElement, x: number, y: number) {
     const frameRect = frame.getBoundingClientRect();
-    const pageX = frameRect.left + frame.clientLeft + x;
-    const pageY = frameRect.top + frame.clientTop + y;
+    // x and y are in the picture's own pixels; on a small screen the desk is shown scaled down.
+    const scale = getShownScale(frame);
+    const pageX = frameRect.left + (frame.clientLeft + x) * scale;
+    const pageY = frameRect.top + (frame.clientTop + y) * scale;
     let target: HTMLElement | null = null;
 
     frame.querySelectorAll<HTMLElement>("[data-clickable]").forEach(candidate => {
@@ -127,12 +133,20 @@ interface DisplayProps {
     height: number;
     on: boolean;
     variant: Variant;
+    // Called when a switched off screen is touched, to switch it on.
+    onWake?: () => void;
 }
+
+// A finger may move this far, in shown pixels, and still count as a tap.
+const TAP_TOLERANCE = 10;
 
 // The glass of a monitor or of the laptop: it shows what the computer sends to
 // this screen, draws the cursor when it is here, and turns clicks of the desk
 // mouse into clicks on what the cursor points at.
-export default function Display({ id, width, height, on, variant }: DisplayProps) {
+export default function Display({ id, width, height, on, variant, onWake }: DisplayProps) {
+    const dispatch = useAppDispatch();
+    const store = useStore<DeskState>();
+    const touchedAt = useRef<{ x: number; y: number } | null>(null);
     const power = useAppSelector(state => state.power);
     const cursor = useAppSelector(getCursor, shallowEqual);
     const clickId = useAppSelector(state => state.click.id);
@@ -164,10 +178,46 @@ export default function Display({ id, width, height, on, variant }: DisplayProps
         }
     });
 
+    // With a mouse, the screens can only be reached through the desk mouse.
+    // With a finger they are touch screens: on a phone the desk mouse is far
+    // too small to steer. A tap puts the desk mouse where it has to be for the
+    // cursor to be under the finger, and clicks it, so Redux sees the same
+    // actions as always.
+    const startTouch = (event: PointerEvent<HTMLDivElement>) => {
+        touchedAt.current = event.pointerType === "touch" ? { x: event.clientX, y: event.clientY } : null;
+    };
+
+    const endTouch = (event: PointerEvent<HTMLDivElement>) => {
+        const start = touchedAt.current;
+        touchedAt.current = null;
+        if (!start || !frame.current) {
+            return;
+        }
+        if (Math.abs(event.clientX - start.x) + Math.abs(event.clientY - start.y) > TAP_TOLERANCE) {
+            return;
+        }
+        if (!on) {
+            onWake?.();
+            return;
+        }
+        const rect = frame.current.getBoundingClientRect();
+        const scale = getShownScale(frame.current);
+        const position = getMousePositionFor(store.getState(), id, {
+            x: (event.clientX - rect.left) / scale - frame.current.clientLeft,
+            y: (event.clientY - rect.top) / scale - frame.current.clientTop,
+        });
+        if (position && power === POWER_ON) {
+            dispatch(moveMouse(position));
+            dispatch(mouseClick("left"));
+        }
+    };
+
     return (
         <Frame
             ref={frame}
             $variant={variant}
+            onPointerDown={startTouch}
+            onPointerUp={endTouch}
             $glowing={on && hasSignal}
             data-monitor-id={id}
             data-node={displayNode(id)}

@@ -5,7 +5,7 @@ import { POWER_BOOTING, POWER_CRASHED, POWER_OFF, POWER_ON, POWER_SHUTTING_DOWN 
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import type { Power } from "../../types";
 import Display from "../display/Display";
-import { dimmedInTheDark } from "../theme";
+import { castShadow, dimmedInTheDark } from "../theme";
 
 const SCREEN = MONITOR_SIZES.laptop;
 // The lid's bezel adds 8px on each side of the picture.
@@ -106,7 +106,7 @@ const FrontEdge = styled.div<{ $power: Power }>`
     height: 6px;
     border-radius: 0 0 8px 8px;
     background-image: linear-gradient(#9b9ea6, #6f727a);
-    box-shadow: 0 5px 6px rgba(0, 0, 0, 0.45);
+    box-shadow: ${castShadow(1, 5, 7)};
 `;
 
 // An aluminium riser that lifts the laptop to eye level.
@@ -135,7 +135,7 @@ const RiserFoot = styled.div`
     height: 10px;
     border-radius: 8px 8px 3px 3px;
     background-image: linear-gradient(#e2e4e8, #8b8e95);
-    box-shadow: 0 5px 6px rgba(0, 0, 0, 0.45);
+    box-shadow: ${castShadow(1, 5, 7)};
 `;
 
 // A laptop on the desk. It is a computer of its own, so the setup works with

@@ -1,8 +1,13 @@
 import styled, { createGlobalStyle, css, keyframes } from "styled-components";
-import { dimmedInTheDark, inTheRoom } from "../theme";
+import { castShadow, dimmedInTheDark, inTheRoom } from "../theme";
 
 const SANS = '-apple-system, "Segoe UI", Helvetica, Arial, sans-serif';
 const LEG_INSET = "6%";
+// The desk top is drawn as a plane going away from you: narrower at the back.
+// The strip the standing devices rest on is its far end, the rest its near end.
+const BACK_STRIP = 58;
+const TAPER_AT_BACK = 30;
+const TAPER_AT_STRIP = 22;
 const WALL = "#b3cace";
 const WALL_DARK = "#14171d";
 
@@ -37,10 +42,31 @@ export const PageStyle = createGlobalStyle`
     }
 `;
 
+// The part of the page the desk is in. When the window is too narrow or too
+// low for the scene, the stage inside is scaled down until all of it fits; the
+// room is then given the height that is left over (both set inline).
+export const Room = styled.div`
+    overflow: hidden;
+    background-color: ${({ theme }) => (theme.dark ? WALL_DARK : WALL)};
+    transition: background-color 0.4s;
+
+    /* On small screens the buttons in the corner would cover the top of the scene. */
+    @media (max-width: 700px) {
+        padding-top: 64px;
+    }
+`;
+
+export const Stage = styled.div`
+    transform-origin: top left;
+`;
+
 // Konami code: the whole desk does a barrel roll.
 export const Root = styled.div<{ $rolling: boolean }>`
     position: relative;
     overflow: hidden;
+    /* A long press on a phone should drag things, not select text. */
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
     font-family: ${SANS};
     animation: ${({ $rolling }) => ($rolling ? css`${barrelRoll} 1.4s ease-in-out` : "none")};
 `;
@@ -62,11 +88,16 @@ export const Wall = styled.div`
         box-sizing: border-box;
         width: 100%;
         max-width: ${({ theme }) => theme.deskWidth}px;
-        height: 44px;
+        height: ${BACK_STRIP}px;
         transform: translateX(-50%);
-        border-radius: 6px 6px 0 0;
+        clip-path: polygon(
+            ${TAPER_AT_BACK}px 0, calc(100% - ${TAPER_AT_BACK}px) 0,
+            calc(100% - ${TAPER_AT_STRIP}px) 100%, ${TAPER_AT_STRIP}px 100%
+        );
         background-color: ${({ theme }) => inTheRoom(theme.desk.back)};
-        border-top: 3px solid ${({ theme }) => inTheRoom(theme.desk.edge)};
+        /* Darker towards the wall, where less light reaches. */
+        background-image: linear-gradient(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.04));
+        border-top: 2px solid ${({ theme }) => inTheRoom(theme.desk.edge)};
         transition: background-color 0.4s, border-color 0.4s, max-width 0.5s;
     }
 `;
@@ -80,10 +111,6 @@ export const WallDecor = styled.div`
     flex-wrap: wrap;
     padding: 26px 20px 4px 20px;
 
-    /* Phones: leave room for the ribbon. */
-    @media (max-width: 600px) {
-        padding-top: 84px;
-    }
 `;
 
 // A row must not create a stacking context: a dragged item has to be able to
@@ -94,7 +121,9 @@ export const Row = styled.div<{ $back?: boolean }>`
     justify-content: center;
     align-items: flex-end;
     flex-wrap: wrap;
-    padding-bottom: ${({ $back }) => ($back ? "16px" : 0)};
+    padding-bottom: ${({ $back }) => ($back ? "24px" : 0)};
+    /* The back row is pulled up (inline) over wall that was left empty by dragging. */
+    transition: margin-top 0.3s;
 `;
 
 export const MonitorStack = styled.div`
@@ -102,12 +131,6 @@ export const MonitorStack = styled.div`
     flex-direction: column;
     align-items: center;
     margin: 20px 10px 5px 10px;
-
-    /* Phones: let the monitor use the full width. */
-    @media (max-width: 600px) {
-        margin-left: 4px;
-        margin-right: 4px;
-    }
 `;
 
 /* A camera with no screen to sit on. */
@@ -171,12 +194,6 @@ export const NeonSign = styled.h1`
     line-height: 1;
     letter-spacing: 2px;
     white-space: nowrap;
-
-    @media (max-width: 600px) {
-        margin-left: 10px;
-        margin-right: 10px;
-        font-size: 30px;
-    }
 `;
 
 // A neon tube: coloured in daylight, white hot with a wide glow in the dark.
@@ -210,7 +227,7 @@ export const StickyNote = styled.p`
     background-color: #ffe95c;
     background-image: linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0));
     /* Lying flat, it only lifts a little at the bottom edge. */
-    box-shadow: 0 2px 3px rgba(0, 0, 0, 0.3);
+    box-shadow: ${castShadow(0.15, 2, 3, 0.3)};
     border-radius: 1px 1px 3px 10px / 1px 1px 3px 4px;
     color: #3b3200;
     font-family: "Comic Sans MS", "Marker Felt", "Bradley Hand", cursive;
@@ -233,16 +250,40 @@ export const Surface = styled.div`
     box-sizing: border-box;
     position: relative;
     min-height: 150px;
-    padding: 4px 0 34px 0;
-    border-radius: 0 0 6px 6px;
-    background-color: ${({ theme }) => inTheRoom(theme.desk.top)};
-    background-image:
-        repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.05) 0px, rgba(0, 0, 0, 0.05) 1px, transparent 1px, transparent 9px),
-        repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.1) 0px, rgba(0, 0, 0, 0.1) 2px, transparent 2px, transparent 260px),
-        linear-gradient(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.12));
-    border-bottom: ${({ theme }) => (theme.standing ? 12 : 20)}px solid ${({ theme }) => inTheRoom(theme.desk.edge)};
-    box-shadow: 0 24px 30px rgba(0, 0, 0, 0.55);
-    transition: background-color 0.4s, border-color 0.4s, border-width 0.5s, max-width 0.5s;
+    padding: 4px 0 ${({ theme }) => (theme.standing ? 46 : 54)}px 0;
+    transition: max-width 0.5s, padding 0.5s;
+
+    /* The near part of the top. A layer of its own, so that its slanted
+       sides do not cut off what is dragged over the edge of the desk. */
+    &::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: ${({ theme }) => (theme.standing ? 12 : 20)}px;
+        z-index: 0;
+        clip-path: polygon(${TAPER_AT_STRIP}px 0, calc(100% - ${TAPER_AT_STRIP}px) 0, 100% 100%, 0 100%);
+        background-color: ${({ theme }) => inTheRoom(theme.desk.top)};
+        /* Lighter towards you. */
+        background-image: linear-gradient(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.1));
+        transition: background-color 0.4s, bottom 0.5s;
+    }
+
+    /* The front edge of the top. */
+    &::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 0;
+        height: ${({ theme }) => (theme.standing ? 12 : 20)}px;
+        border-radius: 0 0 6px 6px;
+        background-color: ${({ theme }) => inTheRoom(theme.desk.edge)};
+        box-shadow: 0 24px 30px rgba(0, 0, 0, 0.55);
+        transition: background-color 0.4s, height 0.5s;
+    }
 `;
 
 /* Under the desk top: the rest of the wall, the floor, and what holds the desk up. */
@@ -292,7 +333,7 @@ export const Leg = styled.div<{ $side: "left" | "right" }>`
     bottom: 26px;
     z-index: 1;
     ${({ $side }) => $side}: ${LEG_INSET};
-    box-shadow: 0 6px 8px rgba(0, 0, 0, 0.4);
+    box-shadow: ${castShadow(0.5, 6, 8, 0.4)};
     ${dimmedInTheDark(0.35)}
 
     ${({ theme }) => (theme.standing ? css`

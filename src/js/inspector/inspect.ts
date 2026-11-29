@@ -54,7 +54,7 @@ function readByNode(state: DeskState, node: string): unknown[] {
         case "tower":
             return [state.power, state.partyMode];
         case "keyboard":
-            return [state.keyboard, state.partyMode];
+            return [state.keyboard, state.partyMode, state.spill];
         case "mouse":
             return [state.mousePosition, state.monitors.length];
         case "speakerLeft":
@@ -66,7 +66,7 @@ function readByNode(state: DeskState, node: string): unknown[] {
         case "lamp":
             return [state.lampOn];
         case "mug":
-            return [state.coffee];
+            return [state.coffee, state.spill];
         default: {
             const monitor = state.monitors.find(candidate => displayNode(candidate.id) === node);
             if (!monitor) {
@@ -107,7 +107,10 @@ export function getSource(action: Action, state: DeskState): string {
         case types.TOGGLE_LAMP:
             return "lamp";
         case types.SIP_COFFEE:
+        case types.SPILL_COFFEE:
             return "mug";
+        case types.WIPE_SPILL:
+            return action.payload.by;
         // Things done on a screen: its buttons, or something clicked on its picture.
         case types.OPEN_APP:
         case types.CLOSE_APP:

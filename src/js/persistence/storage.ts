@@ -198,6 +198,7 @@ export function parseSavedState(json: string | null): DeskState | null {
         lampOn: toBoolean(saved.lampOn, true),
         coffee: toInteger(saved.coffee, 0, MUG_SIPS, MUG_SIPS),
         caffeine: toInteger(saved.caffeine, 0, 1000, 0),
+        spill: toBoolean(saved.spill, false),
         inspector: {
             connections: toOneOf(inspector.connections, CONNECTION_STYLES.map(style => style.id), initialState.inspector.connections),
             log: toBoolean(inspector.log, initialState.inspector.log),

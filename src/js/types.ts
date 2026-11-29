@@ -104,6 +104,8 @@ export interface DeskState {
     lampOn: boolean;
     coffee: number;
     caffeine: number;
+    // The mug was knocked over: there is coffee on the desk and in the keyboard.
+    spill: boolean;
     inspector: InspectorSettings;
 }
 

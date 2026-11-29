@@ -6,7 +6,7 @@ import {
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import type { Power } from "../../types";
 import powerButton from "../../../svg/powerButton.svg";
-import { PARTY_COLORS } from "../theme";
+import { PARTY_COLORS, castShadow } from "../theme";
 
 const spin = keyframes`
     to { transform: rotate(360deg); }
@@ -36,7 +36,20 @@ const Case = styled.div`
     border-radius: 8px;
     background-color: #1c1c20;
     background-image: linear-gradient(90deg, #17171a, #303036 45%, #17171a);
-    box-shadow: inset 0 0 0 1px #3d3d45, 0 8px 10px rgba(0, 0, 0, 0.45);
+    box-shadow: inset 0 0 0 1px #3d3d45, ${castShadow(1.6, 9, 12, 0.5)};
+    transition: box-shadow 0.4s;
+
+    /* The top of the case, seen slightly from above. */
+    &::before {
+        content: '';
+        position: absolute;
+        top: -9px;
+        left: 0;
+        right: 0;
+        height: 10px;
+        clip-path: polygon(9% 0, 91% 0, 100% 100%, 0 100%);
+        background-image: linear-gradient(#4a4a52, #2a2a30);
+    }
 
     /* Feet */
     &::after {

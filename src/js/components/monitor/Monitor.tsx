@@ -5,7 +5,7 @@ import { getPictureSize } from "../../constants/monitors";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import Display from "../display/Display";
 import powerButton from "../../../svg/powerButton.svg";
-import { dimmedInTheDark } from "../theme";
+import { castShadow, dimmedInTheDark } from "../theme";
 
 // The bezel adds 10px on each side of the picture.
 const BEZEL = 20;
@@ -27,7 +27,7 @@ const Chin = styled.div`
     border-radius: 0 0 12px 12px;
     background-color: #18181b;
     background-image: linear-gradient(#232327, #121214);
-    box-shadow: 0 0 0 1px #33333a, 0 10px 14px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 0 0 1px #33333a, ${castShadow(0.6, 10, 14, 0.35)};
 
     &::before {
         content: 'DESKVIEW';
@@ -89,7 +89,8 @@ const Foot = styled.div`
     margin: 0 auto;
     border-radius: 10px 10px 3px 3px;
     background-image: linear-gradient(#e2e4e8, #8b8e95);
-    box-shadow: 0 5px 6px rgba(0, 0, 0, 0.45);
+    box-shadow: ${castShadow(1, 5, 7)};
+    transition: box-shadow 0.4s;
 `;
 
 /* A monitor arm: a pole clamped to the desk, with a jointed arm that holds the
@@ -143,7 +144,8 @@ const ArmClamp = styled.div`
     height: 12px;
     border-radius: 3px;
     background-image: linear-gradient(#4a4d55, #17181b);
-    box-shadow: 0 5px 6px rgba(0, 0, 0, 0.45);
+    box-shadow: ${castShadow(1, 5, 7)};
+    transition: box-shadow 0.4s;
 `;
 
 export default function Monitor({ id }: { id: number }) {
@@ -161,7 +163,14 @@ export default function Monitor({ id }: { id: number }) {
     return (
         <Root data-monitor data-mount={monitor.mount} data-rotated={monitor.rotated}>
             <div style={{ width: picture.width + BEZEL }}>
-                <Display id={id} width={picture.width} height={picture.height} on={monitor.on} variant="monitor" />
+                <Display
+                    id={id}
+                    width={picture.width}
+                    height={picture.height}
+                    on={monitor.on}
+                    variant="monitor"
+                    onWake={() => dispatch(toggleMonitor(id))}
+                />
                 <Chin>
                     <StatusLight $color={statusColor} />
                     <PowerButton data-monitor-power onClick={() => dispatch(toggleMonitor(id))}>
