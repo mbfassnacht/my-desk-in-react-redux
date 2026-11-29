@@ -118,7 +118,7 @@ export default function Mouse() {
                 onStart={() => { pressedAt.current = position; }}
                 onDrag={(_event, next) => { dispatch(moveMouse({ x: next.x, y: next.y })); }}
             >
-                <Body ref={nodeRef} data-mouse>
+                <Body ref={nodeRef} data-mouse data-node="mouse">
                     <Button $side="left" title="Left click" data-mouse-button="left" onClick={() => click("left")} />
                     <Button $side="right" title="Right click" data-mouse-button="right" onClick={() => click("right")} />
                 </Body>

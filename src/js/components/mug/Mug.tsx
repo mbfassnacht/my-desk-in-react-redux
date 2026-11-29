@@ -103,7 +103,7 @@ export default function Mug() {
     const hasCoffee = coffee > 0;
 
     return (
-        <Root title={hasCoffee ? "Take a sip" : "Refill the mug"} onClick={() => dispatch(sipCoffee())}>
+        <Root data-node="mug" title={hasCoffee ? "Take a sip" : "Refill the mug"} onClick={() => dispatch(sipCoffee())}>
             <Steam>
                 {hasCoffee && <Wisp />}
                 {hasCoffee && <Wisp />}

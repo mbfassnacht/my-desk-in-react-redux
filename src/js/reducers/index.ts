@@ -10,12 +10,15 @@ import {
     WALLPAPER_COUNT, GAME_SECONDS, MAX_VOLUME, MUG_SIPS, WORDS,
 } from "../constants/apps";
 import {
-    MAX_MONITORS, DEFAULT_MONITOR_SIZE, LAPTOP_ID, MONITOR_SIZES, MONITOR_SIZE_ORDER, NEW_MONITOR_GAP,
+    MAX_MONITORS, DEFAULT_MONITOR_SIZE, LAPTOP_ID, MONITOR_MOUNTS, MONITOR_SIZES, MONITOR_SIZE_ORDER, NEW_MONITOR_GAP,
     getExternalMonitors, getPadTravel,
 } from "../constants/monitors";
-import { DEFAULT_ITEMS, DESK_NORMAL, DESK_TYPES, isItemKey, mapItems, monitorItemId } from "../constants/desk";
+import {
+    CONNECTION_STYLES, DEFAULT_DESK_COLOR, DEFAULT_DESK_SIZE, DEFAULT_ITEMS, DESK_COLORS, DESK_NORMAL, DESK_SIZES,
+    DESK_TYPES, isItemKey, mapItems, monitorItemId,
+} from "../constants/desk";
 import { DEFAULT_KEYBOARD, isKeyboardLanguage, isKeyboardType } from "../constants/keyboard";
-import { getCursor, getDesktopSize, hasApp } from "../selectors/monitors";
+import { getCursor, getDesktopSize, hasApp, hasComputer } from "../selectors/monitors";
 import type { Action } from "../actions/types";
 import type {
     AppId, BugHuntState, DeskState, MonitorSize, MonitorState, MouseButton, Point, Setup, SoundName, TypeRushState,
@@ -45,10 +48,12 @@ export const initialState: DeskState = {
     mousePosition: { x: 80, y: 20 },
     click: { id: 0 },
     monitors: [
-        { id: 1, size: DEFAULT_MONITOR_SIZE, on: false, app: null, x: 0, y: 0 },
+        { id: 1, size: DEFAULT_MONITOR_SIZE, on: false, mount: "stand", rotated: false, app: null, x: 0, y: 0 },
     ],
     nextMonitorId: 2,
     desk: DESK_NORMAL,
+    deskColor: DEFAULT_DESK_COLOR,
+    deskSize: DEFAULT_DESK_SIZE,
     keyboard: DEFAULT_KEYBOARD,
     items: DEFAULT_ITEMS,
     offsets: {},
@@ -65,6 +70,7 @@ export const initialState: DeskState = {
     lampOn: true,
     coffee: MUG_SIPS,
     caffeine: 0,
+    inspector: { connections: "cables", log: false },
 };
 
 export function isGamePlaying(state: DeskState) {
@@ -301,6 +307,8 @@ function withScreen(state: DeskState, id: number, size: MonitorSize): DeskState 
         id,
         size,
         on: true,
+        mount: "stand",
+        rotated: false,
         app: null,
         x: desktop.width + NEW_MONITOR_GAP,
         y: desktop.height - MONITOR_SIZES[size].height,
@@ -341,13 +349,14 @@ function toggleItem(state: DeskState, key: unknown): DeskState {
         return state;
     }
     const items = mapItems(item => (item === key ? !state.items[item] : state.items[item]));
-    const next = { ...state, items };
+    let next = { ...state, items };
     // The laptop brings its own screen, and takes it away again.
     if (key === "laptop") {
-        return items.laptop ? withScreen(next, LAPTOP_ID, "laptop") : removeMonitor(next, LAPTOP_ID);
+        next = items.laptop ? withScreen(next, LAPTOP_ID, "laptop") : removeMonitor(next, LAPTOP_ID);
     }
-    // Taking the tower away pulls the plug.
-    if (key === "tower" && !items.tower) {
+    // The tower and the laptop are both a computer: one of them is enough to
+    // keep everything running. Taking the last one away pulls the plug.
+    if (!hasComputer(items)) {
         return { ...endSession(next), power: POWER_OFF, powerPresses: [] };
     }
     return next;
@@ -360,13 +369,22 @@ function loadSetup(state: DeskState, setup: Setup): DeskState {
         const id = index + 1;
         offsets[monitorItemId(id)] = monitor.offset;
         // Side by side until the desk has measured where they really stand.
-        return { id, size: monitor.size, on: monitor.on, app: null, x: index * 1000, y: 0 };
+        return {
+            id, size: monitor.size, on: monitor.on, mount: monitor.mount, rotated: monitor.rotated,
+            app: null, x: index * 1000, y: 0,
+        };
     });
     if (setup.items.laptop) {
-        monitors.push({ id: LAPTOP_ID, size: "laptop", on: true, app: null, x: monitors.length * 1000, y: 0 });
+        monitors.push({
+            id: LAPTOP_ID, size: "laptop", on: true, mount: "stand", rotated: false,
+            app: null, x: monitors.length * 1000, y: 0,
+        });
     }
     return {
         ...initialState,
+        inspector: state.inspector,
+        deskColor: setup.deskColor,
+        deskSize: setup.deskSize,
         keyboard: setup.keyboard,
         sound: state.sound,
         editorText: state.editorText,
@@ -385,8 +403,11 @@ function loadSetup(state: DeskState, setup: Setup): DeskState {
 
 function rootReducer(state: DeskState = initialState, action: Action): DeskState {
     switch (action.type) {
+        // A power button only exists on a computer that is on the desk.
         case types.PRESS_POWER:
-            return state.items.tower ? pressPower(state, action.payload.at) : state;
+            return state.items[action.payload.computer] === true && hasComputer(state.items)
+                ? pressPower(state, action.payload.at)
+                : state;
 
         case types.BOOT_COMPLETE:
             return state.power === POWER_BOOTING
@@ -431,6 +452,28 @@ function rootReducer(state: DeskState = initialState, action: Action): DeskState
             const monitor = getExternalMonitors(state.monitors)
                 .find(candidate => candidate.id === action.payload.monitorId);
             return monitor ? updateMonitor(state, monitor.id, { on: !monitor.on }) : state;
+        }
+
+        // The laptop has neither a stand to swap nor a way to stand upright.
+        case types.SET_MONITOR_MOUNT:
+            if (!MONITOR_MOUNTS.some(mount => mount.id === action.payload.mount) || action.payload.monitorId === LAPTOP_ID) {
+                return state;
+            }
+            return updateMonitor(state, action.payload.monitorId, { mount: action.payload.mount });
+
+        case types.ROTATE_MONITOR: {
+            const monitor = getExternalMonitors(state.monitors)
+                .find(candidate => candidate.id === action.payload.monitorId);
+            return monitor ? updateMonitor(state, monitor.id, { rotated: !monitor.rotated }) : state;
+        }
+
+        case types.SET_DESK_LOOK: {
+            const { color, size } = action.payload;
+            return {
+                ...state,
+                deskColor: DESK_COLORS.some(palette => palette.id === color) && color ? color : state.deskColor,
+                deskSize: DESK_SIZES.some(option => option.id === size) && size ? size : state.deskSize,
+            };
         }
 
         case types.SET_KEYBOARD: {
@@ -513,6 +556,14 @@ function rootReducer(state: DeskState = initialState, action: Action): DeskState
 
         case types.CAFFEINE_WORE_OFF:
             return { ...state, caffeine: 0 };
+
+        case types.SET_CONNECTIONS:
+            return CONNECTION_STYLES.some(style => style.id === action.payload.style)
+                ? { ...state, inspector: { ...state.inspector, connections: action.payload.style } }
+                : state;
+
+        case types.TOGGLE_LOG:
+            return { ...state, inspector: { ...state.inspector, log: !state.inspector.log } };
 
         default:
             return state;

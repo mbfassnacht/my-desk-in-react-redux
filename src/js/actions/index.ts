@@ -1,12 +1,14 @@
 import * as types from "../constants/action-types";
 import type {
-    AppId, DeskState, DeskType, ItemKey, KeyboardSetup, MonitorSize, MouseButton, Point, Setup, Side,
+    AppId, Computer, ConnectionStyle, DeskColor, DeskSize, DeskState, DeskType, ItemKey, KeyboardSetup, MonitorMount, MonitorSize,
+    MouseButton, Point, Setup, Side,
 } from "../types";
 
 // The timestamp feeds the "mashed the power button" check and seeds the
-// reducer's random numbers, which keeps the reducer itself pure.
-export function pressPower(at: number = Date.now()) {
-    return { type: types.PRESS_POWER, payload: { at } };
+// reducer's random numbers, which keeps the reducer itself pure. computer says
+// whose power button it was: the tower's or the laptop's.
+export function pressPower(at: number = Date.now(), computer: Computer = "tower") {
+    return { type: types.PRESS_POWER, payload: { at, computer } };
 }
 
 export function bootComplete() {
@@ -47,6 +49,15 @@ export function removeMonitor(monitorId: number) {
 
 export function resizeMonitor(monitorId: number, size: MonitorSize) {
     return { type: types.RESIZE_MONITOR, payload: { monitorId, size } };
+}
+
+export function setMonitorMount(monitorId: number, mount: MonitorMount) {
+    return { type: types.SET_MONITOR_MOUNT, payload: { monitorId, mount } };
+}
+
+// Turns a monitor upright, or back.
+export function rotateMonitor(monitorId: number) {
+    return { type: types.ROTATE_MONITOR, payload: { monitorId } };
 }
 
 export function toggleMonitor(monitorId: number) {
@@ -98,6 +109,11 @@ export function setDesk(desk: DeskType) {
     return { type: types.SET_DESK, payload: { desk } };
 }
 
+// Changes the colour of the desk, its size, or both.
+export function setDeskLook(changes: { color?: DeskColor; size?: DeskSize }) {
+    return { type: types.SET_DESK_LOOK, payload: changes };
+}
+
 // Changes the type of the keyboard, its language, or both.
 export function setKeyboard(changes: Partial<KeyboardSetup>) {
     return { type: types.SET_KEYBOARD, payload: changes };
@@ -129,4 +145,13 @@ export function restoreState(state: DeskState) {
 // Back to the desk a first-time visitor gets.
 export function resetDesk() {
     return { type: types.RESET_DESK };
+}
+
+// Shows the connections between the devices and the store as cables, as wireless signals, or not at all.
+export function setConnections(style: ConnectionStyle) {
+    return { type: types.SET_CONNECTIONS, payload: { style } };
+}
+
+export function toggleLog() {
+    return { type: types.TOGGLE_LOG };
 }

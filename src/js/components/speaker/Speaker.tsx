@@ -104,7 +104,7 @@ export default function Speaker({ side }: { side: Side }) {
     const coneKey = pulse > 0 ? soundId : "idle";
 
     return (
-        <Cabinet data-speaker={side}>
+        <Cabinet data-speaker={side} data-node={side === "left" ? "speakerLeft" : "speakerRight"}>
             <Cone key={`small-${coneKey}`} $size={24} $pulse={pulse} $side={side} />
             <Cone key={`large-${coneKey}`} $size={48} $pulse={pulse} $side={side} data-pulse={pulse} />
             <Knob

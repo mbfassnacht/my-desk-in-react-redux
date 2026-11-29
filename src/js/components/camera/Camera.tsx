@@ -112,7 +112,7 @@ export default function Camera() {
     }, []);
 
     return (
-        <Root>
+        <Root data-node="camera">
             <Body>
                 <Lens ref={lens}>
                     <Pupil ref={pupil} />

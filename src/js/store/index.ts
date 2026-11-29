@@ -1,6 +1,7 @@
 import { configureStore } from "@reduxjs/toolkit";
 import rootReducer from "../reducers/index";
 import timers from "../middleware/timers";
+import inspector from "../middleware/inspector";
 import attachAudio from "../audio/index";
 import { loadSetup, restoreState } from "../actions/index";
 import { readSetupFromHash } from "../share/setup";
@@ -10,7 +11,9 @@ const SAVE_DELAY_MS = 300;
 
 const store = configureStore({
     reducer: rootReducer,
-    middleware: getDefaultMiddleware => getDefaultMiddleware().concat(timers),
+    // The inspector comes last, right before the reducer, so that it sees each
+    // action together with exactly the change that action made.
+    middleware: getDefaultMiddleware => getDefaultMiddleware().concat(timers, inspector),
 });
 
 export type AppDispatch = typeof store.dispatch;

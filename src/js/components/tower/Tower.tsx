@@ -185,13 +185,13 @@ export default function Tower() {
     const running = power !== POWER_OFF;
 
     return (
-        <Case data-tower>
+        <Case data-tower data-node="tower">
             <DriveBay />
             <PowerButton
                 $running={running}
                 src={powerButton}
                 alt="Tower power button"
-                onClick={() => dispatch(pressPower())}
+                onClick={() => dispatch(pressPower(Date.now(), "tower"))}
             />
             <Glass>
                 <Fan $running={running}>

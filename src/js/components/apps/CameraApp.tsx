@@ -80,7 +80,7 @@ export default function CameraApp() {
     if (!hasCamera) {
         return (
             <Viewfinder>
-                <Notice>No camera connected. Add one from the desk setup menu.</Notice>
+                <Notice>No camera connected. Add one in the desk shop.</Notice>
             </Viewfinder>
         );
     }

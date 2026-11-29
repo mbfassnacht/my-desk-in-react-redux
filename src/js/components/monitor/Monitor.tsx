@@ -1,7 +1,7 @@
 import styled from "styled-components";
-import { removeMonitor, resizeMonitor, toggleMonitor } from "../../actions/index";
+import { toggleMonitor } from "../../actions/index";
 import { POWER_OFF } from "../../constants/power";
-import { MONITOR_SIZES, MONITOR_SIZE_ORDER } from "../../constants/monitors";
+import { getPictureSize } from "../../constants/monitors";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import Display from "../display/Display";
 import powerButton from "../../../svg/powerButton.svg";
@@ -9,10 +9,17 @@ import { dimmedInTheDark } from "../theme";
 
 // The bezel adds 10px on each side of the picture.
 const BEZEL = 20;
+const METAL = "linear-gradient(90deg, #7d8087, #d6d8dd 45%, #8b8e95)";
+const DARK_METAL = "linear-gradient(90deg, #2c2e33, #6b6e75 45%, #2c2e33)";
 
-const Root = styled.div``;
+const Root = styled.div`
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+`;
 
-// The chin under the screen, with the size buttons, brand, status light and power button.
+// The chin under the screen, with the brand, status light and power button.
+// Size, mount and rotation are chosen in the desk shop.
 const Chin = styled.div`
     position: relative;
     height: 28px;
@@ -25,41 +32,11 @@ const Chin = styled.div`
     &::before {
         content: 'DESKVIEW';
         position: absolute;
-        left: 0;
-        right: 0;
+        left: 14px;
         top: 8px;
-        text-align: center;
         font-size: 9px;
         letter-spacing: 4px;
         color: #6d6d75;
-    }
-`;
-
-const ChinButtons = styled.div`
-    position: absolute;
-    left: 12px;
-    top: 6px;
-    display: flex;
-`;
-
-const ChinButton = styled.span<{ $current?: boolean; $remove?: boolean }>`
-    width: 16px;
-    height: 16px;
-    margin-right: 3px;
-    margin-left: ${({ $remove }) => ($remove ? "5px" : 0)};
-    border-radius: 4px;
-    background-color: ${({ $current }) => ($current ? "#4d8dff" : "#2c2c31")};
-    color: ${({ $current }) => ($current ? "#ffffff" : "#8a8a93")};
-    font-size: ${({ $remove }) => ($remove ? "13px" : "9px")};
-    font-weight: bold;
-    line-height: 16px;
-    text-align: center;
-    cursor: pointer;
-    user-select: none;
-
-    &:hover {
-        background-color: ${({ $current, $remove }) => ($remove ? "#e5484d" : $current ? "#4d8dff" : "#3d3d45")};
-        color: #ffffff;
     }
 `;
 
@@ -94,6 +71,7 @@ const PowerButton = styled.div`
     }
 `;
 
+/* Its own stand: a column on a foot. */
 const Stand = styled.div`
     ${dimmedInTheDark(0.6)}
 `;
@@ -102,7 +80,7 @@ const Column = styled.div`
     width: 40px;
     height: 34px;
     margin: 0 auto;
-    background-image: linear-gradient(90deg, #7d8087, #d6d8dd 45%, #8b8e95);
+    background-image: ${METAL};
 `;
 
 const Foot = styled.div`
@@ -111,6 +89,60 @@ const Foot = styled.div`
     margin: 0 auto;
     border-radius: 10px 10px 3px 3px;
     background-image: linear-gradient(#e2e4e8, #8b8e95);
+    box-shadow: 0 5px 6px rgba(0, 0, 0, 0.45);
+`;
+
+/* A monitor arm: a pole clamped to the desk, with a jointed arm that holds the
+   screen well above it. */
+const Arm = styled.div`
+    position: relative;
+    width: 150px;
+    height: 104px;
+    ${dimmedInTheDark(0.6)}
+`;
+
+const ArmPole = styled.div`
+    position: absolute;
+    left: 96px;
+    top: 26px;
+    bottom: 10px;
+    width: 14px;
+    border-radius: 4px 4px 0 0;
+    background-image: ${DARK_METAL};
+`;
+
+// From the back of the screen (top middle) out and down to the top of the pole.
+const ArmReach = styled.div`
+    position: absolute;
+    left: 71px;
+    top: 0;
+    width: 12px;
+    height: 46px;
+    border-radius: 6px;
+    background-image: ${DARK_METAL};
+    transform-origin: top center;
+    transform: rotate(-48deg);
+`;
+
+const ArmJoint = styled.div<{ $left: number; $top: number }>`
+    position: absolute;
+    left: ${({ $left }) => $left}px;
+    top: ${({ $top }) => $top}px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background-color: #17181b;
+    box-shadow: inset 0 0 0 4px #4a4d55;
+`;
+
+const ArmClamp = styled.div`
+    position: absolute;
+    left: 78px;
+    bottom: 0;
+    width: 50px;
+    height: 12px;
+    border-radius: 3px;
+    background-image: linear-gradient(#4a4d55, #17181b);
     box-shadow: 0 5px 6px rgba(0, 0, 0, 0.45);
 `;
 
@@ -123,38 +155,34 @@ export default function Monitor({ id }: { id: number }) {
         return null;
     }
 
-    const size = MONITOR_SIZES[monitor.size];
+    const picture = getPictureSize(monitor);
     const statusColor = !monitor.on ? null : hasSignal ? "#4d8dff" : "#ff3b30";
 
     return (
-        <Root style={{ width: size.width + BEZEL }}>
-            <Display id={id} width={size.width} height={size.height} on={monitor.on} variant="monitor" />
-            <Chin>
-                <ChinButtons>
-                    {MONITOR_SIZE_ORDER.map(option => (
-                        <ChinButton
-                            key={option}
-                            $current={option === monitor.size}
-                            title={`Make this screen ${option}`}
-                            data-size={option}
-                            onClick={() => dispatch(resizeMonitor(id, option))}
-                        >
-                            {MONITOR_SIZES[option].label}
-                        </ChinButton>
-                    ))}
-                    <ChinButton $remove title="Remove this screen" data-remove onClick={() => dispatch(removeMonitor(id))}>
-                        ×
-                    </ChinButton>
-                </ChinButtons>
-                <StatusLight $color={statusColor} />
-                <PowerButton data-monitor-power onClick={() => dispatch(toggleMonitor(id))}>
-                    <img src={powerButton} alt="Monitor power button" />
-                </PowerButton>
-            </Chin>
-            <Stand>
-                <Column />
-                <Foot />
-            </Stand>
+        <Root data-monitor data-mount={monitor.mount} data-rotated={monitor.rotated}>
+            <div style={{ width: picture.width + BEZEL }}>
+                <Display id={id} width={picture.width} height={picture.height} on={monitor.on} variant="monitor" />
+                <Chin>
+                    <StatusLight $color={statusColor} />
+                    <PowerButton data-monitor-power onClick={() => dispatch(toggleMonitor(id))}>
+                        <img src={powerButton} alt="Monitor power button" />
+                    </PowerButton>
+                </Chin>
+            </div>
+            {monitor.mount === "arm" ? (
+                <Arm>
+                    <ArmReach />
+                    <ArmPole />
+                    <ArmJoint $left={65} $top={-6} />
+                    <ArmJoint $left={93} $top={20} />
+                    <ArmClamp />
+                </Arm>
+            ) : (
+                <Stand>
+                    <Column />
+                    <Foot />
+                </Stand>
+            )}
         </Root>
     );
 }

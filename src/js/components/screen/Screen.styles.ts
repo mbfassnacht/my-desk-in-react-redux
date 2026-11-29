@@ -42,7 +42,8 @@ export const BootLine = styled.p<{ $delay: number }>`
 `;
 
 export const BootBar = styled.div`
-    width: 200px;
+    width: min(200px, 100%);
+    box-sizing: border-box;
     height: 10px;
     margin-top: 8px;
     border: 1px solid #39ff6a;
@@ -133,15 +134,17 @@ export const DesktopArea = styled.div`
 
 export const Icons = styled.div`
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     padding: 12px 6px;
 `;
 
-// The icons share the width, so they also fit on a small screen.
+// The icons share the width, and wrap onto a second row on an upright screen.
 export const Icon = styled.div`
     display: flex;
     flex-direction: column;
     align-items: center;
-    flex: 1;
+    flex: 1 1 60px;
     min-width: 0;
     max-width: 86px;
     padding: 6px 0;

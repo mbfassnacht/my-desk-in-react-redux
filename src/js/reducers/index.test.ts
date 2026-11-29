@@ -9,6 +9,8 @@ import { DESK_NORMAL, DESK_STANDING } from '../constants/desk';
 import { parseSavedState, serializeState } from '../persistence/storage';
 import { getKeyRows } from '../constants/keyboard';
 import { LAPTOP_ID } from '../constants/monitors';
+import { inspectAction, getNodeLabel } from '../inspector/inspect';
+import { clearLog, getLogEntries, onAction, recordAction } from '../inspector/log';
 import { POWER_OFF, POWER_BOOTING, POWER_ON, POWER_SHUTTING_DOWN, POWER_CRASHED } from '../constants/power';
 import { APP_NOTES, APP_BUG_HUNT, APP_TYPE_RUSH, APP_CAMERA, GAME_SECONDS } from '../constants/apps';
 import { KEY_DELETE, KEY_RETURN, KEY_SPACE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT } from '../constants/keys';
@@ -218,7 +220,7 @@ describe('desk setup', () => {
         state = run(state, actions.keyPress('A'), actions.mouseClick('left'), actions.mouseClick('right'), actions.moveMouse({ x: 5, y: 5 }));
         expect(state.power).toBe(POWER_ON);
         state = rootReducer(state, actions.addMonitor());
-        expect(state.monitors[0]).toEqual({ id: 2, size: 'medium', on: true, app: null, x: 0, y: 0 });
+        expect(state.monitors[0]).toEqual({ id: 2, size: 'medium', on: true, mount: 'stand', rotated: false, app: null, x: 0, y: 0 });
         expect(getCursor(state)?.monitorId).toBe(2);
     });
 
@@ -281,8 +283,8 @@ describe('desk setup', () => {
         expect(hostile.offsets.tower).toEqual({ x: 5000, y: 0 });
         expect(hostile.offsets.mug).toEqual({ x: 0, y: 0 });
         expect(hostile.monitors).toEqual([
-            { size: 'medium', on: true, offset: { x: 0, y: 0 } },
-            { size: 'small', on: false, offset: { x: 5, y: 5 } },
+            { size: 'medium', on: true, mount: 'stand', rotated: false, offset: { x: 0, y: 0 } },
+            { size: 'small', on: false, mount: 'stand', rotated: false, offset: { x: 5, y: 5 } },
         ]);
         expect(hostile.wallpaper).toBe(0);
         expect(hostile.volume).toEqual({ left: 2, right: 2 });
@@ -337,9 +339,9 @@ describe('remembering the desk', () => {
             return;
         }
         expect(repaired.monitors).toEqual([
-            { id: 1, size: 'medium', on: true, app: null, x: 0, y: 10000 },
-            { id: 2, size: 'medium', on: true, app: null, x: 0, y: 0 },
-            { id: 3, size: 'medium', on: true, app: null, x: 0, y: 0 },
+            { id: 1, size: 'medium', on: true, mount: 'stand', rotated: false, app: null, x: 0, y: 10000 },
+            { id: 2, size: 'medium', on: true, mount: 'stand', rotated: false, app: null, x: 0, y: 0 },
+            { id: 3, size: 'medium', on: true, mount: 'stand', rotated: false, app: null, x: 0, y: 0 },
         ]);
         expect(repaired.nextMonitorId).toBe(4);
         expect(repaired.mousePosition).toEqual({ x: 350, y: 0 });
@@ -438,6 +440,8 @@ describe('keyboard and laptop', () => {
         expect(remembered?.keyboard).toEqual({ type: 'slim', language: 'fr' });
         expect(remembered?.monitors).toEqual(original.monitors);
         expect(remembered?.offsets.laptop).toEqual({ x: 12, y: -8 });
+        // The sticky note is not a shop item, but where it was moved to is remembered too.
+        expect(parseSavedState(serializeState(rootReducer(original, actions.moveItem('note', { x: 4, y: 6 }))))?.offsets.note).toEqual({ x: 4, y: 6 });
     });
 
     it('reads links and saved desks from before the keyboard and the laptop existed', () => {
@@ -464,5 +468,189 @@ describe('keyboard and laptop', () => {
         const orphan = JSON.parse(serializeState(run(booted(), actions.toggleItem('laptop'))));
         orphan.state.items.laptop = false;
         expect(parseSavedState(JSON.stringify(orphan))?.monitors.map(monitor => monitor.id)).toEqual([1]);
+    });
+});
+
+describe('watching Redux work', () => {
+    const inspect = (state: DeskState, action: Action) => inspectAction(action, state, rootReducer(state, action));
+
+    it('follows a key press from the keyboard to the screen that shows the note and to the speakers', () => {
+        const state = run(booted(), actions.addMonitor(), actions.openApp(APP_NOTES, 1));
+        const result = inspect(state, actions.keyPress('A'));
+        expect(result.source).toBe('keyboard');
+        expect(result.receivers).toEqual(['speakerLeft', 'speakerRight', 'display-1']);
+        expect(result.changed).toEqual(expect.arrayContaining(['editorText', 'keyHistory', 'sound']));
+        // The second screen does not show the note, so it has nothing to re-render for.
+        expect(result.receivers).not.toContain('display-2');
+    });
+
+    it('knows that a device only re-renders when what it reads has changed', () => {
+        // The computer is off: the key press changes nothing at all.
+        expect(inspect(initialState, actions.keyPress('A'))).toEqual({ source: 'keyboard', receivers: [], changed: [] });
+        // The mouse reads its own position from the store, and so does the screen under the cursor.
+        expect(inspect(booted(), actions.moveMouse({ x: 10, y: 10 })).receivers).toEqual(['mouse', 'display-1']);
+        expect(inspect(initialState, actions.moveMouse({ x: 10, y: 10 })).receivers).toEqual(['mouse']);
+        expect(inspect(initialState, actions.toggleLamp())).toEqual({ source: 'lamp', receivers: ['lamp'], changed: ['lampOn'] });
+        expect(inspect(initialState, actions.turnKnob('right'))).toEqual({ source: 'speakerRight', receivers: ['speakerRight'], changed: ['volume'] });
+    });
+
+    it('tells apart the devices, the screens, the timers and the menu as sources', () => {
+        const state = run(booted(), actions.toggleItem('laptop'), actions.openApp(APP_BUG_HUNT, LAPTOP_ID), actions.moveMouse({ x: 270, y: 60 }));
+        expect(getCursor(state)?.monitorId).toBe(LAPTOP_ID);
+        expect(inspect(state, actions.startBugHunt()).source).toBe('display-0');
+        expect(inspect(state, actions.closeApp(LAPTOP_ID)).source).toBe('display-0');
+        expect(inspect(state, actions.gameTick()).source).toBe('timers');
+        expect(inspect(state, actions.setDesk(DESK_STANDING))).toEqual({ source: 'menu', receivers: [], changed: ['desk'] });
+        expect(inspect(state, actions.pressPower(900000)).receivers).toEqual(expect.arrayContaining(['tower', 'display-1', 'display-0']));
+        expect(['display-0', 'display-3', 'speakerLeft', 'timers'].map(getNodeLabel)).toEqual(['laptop', 'screen 3', 'left speaker', 'timers middleware']);
+    });
+
+    it('leaves out devices that are not on the desk', () => {
+        const state = run(booted(), actions.toggleItem('speakerLeft'));
+        expect(inspect(state, actions.keyPress('A')).receivers).toEqual(['speakerRight']);
+    });
+
+    it('logs actions, counting repeats on one line', () => {
+        clearLog();
+        const heard: string[] = [];
+        const stop = onAction(entry => heard.push(`${entry.type} x${entry.count}`));
+        const move = { source: 'mouse', receivers: ['mouse'], changed: ['mousePosition'] };
+        recordAction('MOVE_MOUSE', { x: 1, y: 1 }, move);
+        recordAction('MOVE_MOUSE', { x: 2, y: 2 }, move);
+        recordAction('TOGGLE_LAMP', undefined, { source: 'lamp', receivers: ['lamp'], changed: ['lampOn'] });
+        recordAction('MOVE_MOUSE', { x: 3, y: 3 }, move);
+        stop();
+        recordAction('TOGGLE_LAMP', undefined, { source: 'lamp', receivers: ['lamp'], changed: ['lampOn'] });
+
+        expect(getLogEntries().map(entry => [entry.type, entry.count, entry.payload])).toEqual([
+            ['MOVE_MOUSE', 2, '{"x":2,"y":2}'], ['TOGGLE_LAMP', 1, ''], ['MOVE_MOUSE', 1, '{"x":3,"y":3}'], ['TOGGLE_LAMP', 1, ''],
+        ]);
+        expect(heard).toEqual(['MOVE_MOUSE x1', 'MOVE_MOUSE x2', 'TOGGLE_LAMP x1', 'MOVE_MOUSE x1']);
+        recordAction('RESTORE_STATE', { state: 'x'.repeat(500) }, { source: 'page', receivers: [], changed: [] });
+        expect(getLogEntries()[4].payload.length).toBeLessThan(100);
+        clearLog();
+        expect(getLogEntries()).toEqual([]);
+    });
+
+    it('remembers how the connections are shown, and keeps that when a link is opened', () => {
+        let state = run(initialState, actions.setConnections('wireless'), actions.setConnections('telepathy' as never), actions.toggleLog());
+        expect(state.inspector).toEqual({ connections: 'wireless', log: true });
+        expect(parseSavedState(serializeState(state))?.inspector).toEqual({ connections: 'wireless', log: true });
+        state = rootReducer(state, actions.loadSetup(decodeSetup(encodeSetup(getSetup(initialState)))!));
+        expect(state.inspector).toEqual({ connections: 'wireless', log: true });
+        const old = JSON.parse(serializeState(initialState));
+        delete old.state.inspector;
+        expect(parseSavedState(JSON.stringify(old))?.inspector).toEqual({ connections: 'cables', log: false });
+    });
+});
+
+describe('choosing the desk, decorations and how the screens are mounted', () => {
+    it('changes the colour and the size of the desk separately', () => {
+        let state = run(initialState, actions.setDeskLook({ color: 'walnut' }), actions.setDeskLook({ size: 'large' }));
+        expect([state.deskColor, state.deskSize]).toEqual(['walnut', 'large']);
+        state = rootReducer(state, actions.setDeskLook({ color: 'glitter' as never, size: 'huge' as never }));
+        expect([state.deskColor, state.deskSize]).toEqual(['walnut', 'large']);
+    });
+
+    it('adds decorations without them taking part in Redux', () => {
+        const state = run(booted(), actions.toggleItem('plant'), actions.toggleItem('books'));
+        expect([state.items.plant, state.items.cactus, state.items.books]).toEqual([true, false, true]);
+        expect(initialState.items.plant).toBe(false);
+        expect(inspectAction(actions.toggleItem('cactus'), state, rootReducer(state, actions.toggleItem('cactus'))).receivers).toEqual([]);
+    });
+
+    it('puts a monitor on an arm and turns it upright, which changes where the cursor can go', () => {
+        let state = run(booted(), actions.setMonitorMount(1, 'arm'), actions.setMonitorMount(1, 'ceiling' as never), actions.rotateMonitor(1));
+        expect(state.monitors[0]).toEqual(expect.objectContaining({ mount: 'arm', rotated: true }));
+        // Upright, a medium screen is 200 wide and 380 high.
+        state = rootReducer(state, actions.moveMouse({ x: 190, y: 100 }));
+        expect(getCursor(state)).toEqual({ monitorId: 1, x: 199, y: 379 });
+        state = rootReducer(state, actions.rotateMonitor(1));
+        expect(getCursor(state)).toEqual({ monitorId: 1, x: 379, y: 199 });
+    });
+
+    it('does not mount or rotate the laptop', () => {
+        const state = run(booted(), actions.toggleItem('laptop'), actions.setMonitorMount(LAPTOP_ID, 'arm'), actions.rotateMonitor(LAPTOP_ID));
+        expect(state.monitors[1]).toEqual(expect.objectContaining({ id: LAPTOP_ID, mount: 'stand', rotated: false }));
+    });
+
+    it('shares and remembers all of it', () => {
+        const original = run(
+            booted(), actions.setDeskLook({ color: 'blush', size: 'small' }), actions.addMonitor(), actions.setMonitorMount(2, 'arm'),
+            actions.rotateMonitor(2), actions.toggleItem('plant'), actions.toggleItem('frame'), actions.moveItem('plant', { x: 9, y: 3 })
+        );
+        const linked = rootReducer(initialState, actions.loadSetup(readSetupFromHash('#desk=' + encodeSetup(getSetup(original)))!));
+        expect(getSetup(linked)).toEqual(getSetup(original));
+        expect(linked.monitors[1]).toEqual(expect.objectContaining({ mount: 'arm', rotated: true }));
+
+        const remembered = parseSavedState(serializeState(original));
+        expect([remembered?.deskColor, remembered?.deskSize]).toEqual(['blush', 'small']);
+        expect(remembered?.monitors).toEqual(original.monitors);
+        expect(remembered?.items.plant).toBe(true);
+    });
+
+    it('reads links and saved desks from before any of this existed', () => {
+        const oldLink = decodeSetup(btoa(JSON.stringify({ v: 1, d: 0, i: [1, 1, 1, 1, 1, 1, 1, 1, 1, 0], o: [], m: [[2, 1, 0, 0]], l: 1, w: 0, s: [2, 2], k: [0, 0] })));
+        expect([oldLink?.deskColor, oldLink?.deskSize]).toEqual(['oak', 'medium']);
+        expect(oldLink?.monitors[0]).toEqual({ size: 'large', on: true, mount: 'stand', rotated: false, offset: { x: 0, y: 0 } });
+        expect([oldLink?.items.laptop, oldLink?.items.plant]).toEqual([true, false]);
+
+        const saved = JSON.parse(serializeState(booted()));
+        delete saved.state.deskColor;
+        delete saved.state.deskSize;
+        delete saved.state.monitors[0].mount;
+        delete saved.state.monitors[0].rotated;
+        const oldSave = parseSavedState(JSON.stringify(saved));
+        expect([oldSave?.deskColor, oldSave?.deskSize]).toEqual(['oak', 'medium']);
+        expect(oldSave?.monitors[0]).toEqual(expect.objectContaining({ mount: 'stand', rotated: false }));
+    });
+});
+
+describe('a laptop instead of a tower', () => {
+    const laptopOnly = () => run(initialState, actions.toggleItem('laptop'), actions.toggleItem('tower'));
+
+    it('runs the whole setup from the laptop', () => {
+        let state = laptopOnly();
+        expect([state.items.tower, state.items.laptop]).toEqual([false, true]);
+        // There is no tower, so its button does nothing; the laptop's does.
+        expect(rootReducer(state, actions.pressPower(100000, 'tower')).power).toBe(POWER_OFF);
+        state = run(state, actions.pressPower(100000, 'laptop'), actions.bootComplete(), actions.openApp(APP_NOTES, 1));
+        expect(state.power).toBe(POWER_ON);
+        expect(type(state, 'HI').editorText).toBe('HI');
+    });
+
+    it('keeps running when the tower is removed while a laptop is there', () => {
+        let state = run(booted(), actions.toggleItem('laptop'), actions.openApp(APP_NOTES, 1), actions.toggleItem('tower'));
+        expect(state.power).toBe(POWER_ON);
+        expect(state.monitors[0].app).toBe(APP_NOTES);
+        // Taking the laptop away as well leaves no computer.
+        state = rootReducer(state, actions.toggleItem('laptop'));
+        expect(state.power).toBe(POWER_OFF);
+        expect(state.monitors.map(monitor => monitor.app)).toEqual([null]);
+        expect(rootReducer(state, actions.pressPower(900000, 'laptop')).power).toBe(POWER_OFF);
+    });
+
+    it('still switches off when the only computer, the tower, is removed', () => {
+        expect(run(booted(), actions.toggleItem('tower')).power).toBe(POWER_OFF);
+    });
+
+    it('lets either power button switch the same computer', () => {
+        const state = run(booted(), actions.toggleItem('laptop'), actions.pressPower(500000, 'laptop'));
+        expect(state.power).toBe(POWER_SHUTTING_DOWN);
+    });
+
+    it('shows the laptop as the one that dispatched', () => {
+        const state = laptopOnly();
+        const result = inspectAction(actions.pressPower(100000, 'laptop'), state, rootReducer(state, actions.pressPower(100000, 'laptop')));
+        expect(result.source).toBe('display-0');
+        expect(result.receivers).toEqual(expect.arrayContaining(['display-0', 'display-1']));
+    });
+
+    it('comes back switched on after a visit with only a laptop', () => {
+        const state = run(laptopOnly(), actions.pressPower(100000, 'laptop'), actions.bootComplete());
+        expect(parseSavedState(serializeState(state))?.power).toBe(POWER_ON);
+        const none = JSON.parse(serializeState(state));
+        none.state.items.laptop = false;
+        expect(parseSavedState(JSON.stringify(none))?.power).toBe(POWER_OFF);
     });
 });

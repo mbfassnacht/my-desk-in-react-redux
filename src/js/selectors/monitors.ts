@@ -1,4 +1,4 @@
-import { MONITOR_SIZES, getPadTravel } from "../constants/monitors";
+import { getPadTravel, getPictureSize } from "../constants/monitors";
 import type { AppId, Cursor, DeskState, MonitorState } from "../types";
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -6,7 +6,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 // The box around all screens, as they stand on the desk.
 export function getDesktopSize(monitors: MonitorState[]) {
     return monitors.reduce((box, monitor) => {
-        const size = MONITOR_SIZES[monitor.size];
+        const size = getPictureSize(monitor);
         return {
             width: Math.max(box.width, monitor.x + size.width),
             height: Math.max(box.height, monitor.y + size.height),
@@ -28,7 +28,7 @@ export function getCursor(state: DeskState): Cursor | null {
     let nearestDistance = Infinity;
 
     monitors.forEach(monitor => {
-        const size = MONITOR_SIZES[monitor.size];
+        const size = getPictureSize(monitor);
         const x = clamp(pointX, monitor.x, monitor.x + size.width - 1);
         const y = clamp(pointY, monitor.y, monitor.y + size.height - 1);
         const distance = (x - pointX) * (x - pointX) + (y - pointY) * (y - pointY);
@@ -44,6 +44,11 @@ export function getCursor(state: DeskState): Cursor | null {
 // The room is dark when there is a lamp and it is switched off.
 export function isRoomDark(state: DeskState) {
     return state.items.lamp && !state.lampOn;
+}
+
+// The setup works as long as there is a tower or a laptop.
+export function hasComputer(items: DeskState["items"]) {
+    return items.tower || items.laptop;
 }
 
 export function hasApp(state: DeskState, app: AppId) {

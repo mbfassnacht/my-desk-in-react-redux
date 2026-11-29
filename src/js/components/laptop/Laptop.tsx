@@ -1,6 +1,9 @@
 import styled from "styled-components";
+import { pressPower } from "../../actions/index";
 import { LAPTOP_ID, MONITOR_SIZES } from "../../constants/monitors";
-import { useAppSelector } from "../../store/hooks";
+import { POWER_BOOTING, POWER_CRASHED, POWER_OFF, POWER_ON, POWER_SHUTTING_DOWN } from "../../constants/power";
+import { useAppDispatch, useAppSelector } from "../../store/hooks";
+import type { Power } from "../../types";
 import Display from "../display/Display";
 import { dimmedInTheDark } from "../theme";
 
@@ -55,7 +58,50 @@ const Deck = styled.div`
     }
 `;
 
-const FrontEdge = styled.div`
+// The laptop is a computer too: its power button does what the tower's does.
+const PowerKey = styled.button<{ $running: boolean }>`
+    position: absolute;
+    top: 5px;
+    right: 5%;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 2px solid #8b8e95;
+    border-radius: 50%;
+    background-color: ${({ $running }) => ($running ? "#36e0ff" : "#2a2c32")};
+    box-shadow: ${({ $running }) => ($running ? "0 0 8px #36e0ff" : "none")};
+    cursor: pointer;
+
+    &:hover {
+        border-color: #ffffff;
+    }
+`;
+
+const LIGHTS: Record<Power, string | null> = {
+    [POWER_OFF]: null,
+    [POWER_BOOTING]: "#ffb300",
+    [POWER_ON]: "#3dff7a",
+    [POWER_SHUTTING_DOWN]: "#ffb300",
+    [POWER_CRASHED]: "#ff3b30",
+};
+
+const FrontEdge = styled.div<{ $power: Power }>`
+    position: relative;
+
+    /* Status light */
+    &::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 50%;
+        width: 18px;
+        height: 2px;
+        margin-left: -9px;
+        border-radius: 1px;
+        background-color: ${({ $power }) => LIGHTS[$power] ?? "#4a4d55"};
+        box-shadow: ${({ $power }) => (LIGHTS[$power] ? `0 0 5px ${LIGHTS[$power]}` : "none")};
+    }
+
     width: ${LID_WIDTH + DECK_OVERHANG * 2}px;
     height: 6px;
     border-radius: 0 0 8px 8px;
@@ -92,17 +138,29 @@ const RiserFoot = styled.div`
     box-shadow: 0 5px 6px rgba(0, 0, 0, 0.45);
 `;
 
-// A laptop docked on the desk: its screen is one more screen of the computer.
-// With the stand, it sits higher, which also moves where the cursor reaches it.
+// A laptop on the desk. It is a computer of its own, so the setup works with
+// it alone, without a tower; its screen is one more screen. With the stand, it
+// sits higher, which also moves where the cursor reaches it.
 export default function Laptop() {
     const onStand = useAppSelector(state => state.items.laptopStand);
+    const power = useAppSelector(state => state.power);
+    const dispatch = useAppDispatch();
 
     return (
         <Root data-laptop data-stand={onStand}>
             <Display id={LAPTOP_ID} width={SCREEN.width} height={SCREEN.height} on variant="laptop" />
             <Body>
-                <Deck />
-                <FrontEdge />
+                <Deck>
+                    <PowerKey
+                        type="button"
+                        $running={power !== POWER_OFF}
+                        title="Laptop power button"
+                        aria-label="Laptop power button"
+                        data-laptop-power
+                        onClick={() => dispatch(pressPower(Date.now(), "laptop"))}
+                    />
+                </Deck>
+                <FrontEdge $power={power} />
             </Body>
             {onStand && (
                 <Riser>

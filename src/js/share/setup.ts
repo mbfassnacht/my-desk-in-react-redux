@@ -1,6 +1,9 @@
-import { DEFAULT_ITEMS, DESK_NORMAL, DESK_STANDING, ITEM_KEYS, mapItems, monitorItemId } from "../constants/desk";
+import {
+    DEFAULT_DESK_COLOR, DEFAULT_DESK_SIZE, DEFAULT_ITEMS, DESK_COLORS, DESK_NORMAL, DESK_SIZES, DESK_STANDING, ITEM_KEYS,
+    mapItems, monitorItemId,
+} from "../constants/desk";
 import { KEYBOARD_LANGUAGES, KEYBOARD_TYPES } from "../constants/keyboard";
-import { MAX_MONITORS, MONITOR_SIZE_ORDER, getExternalMonitors } from "../constants/monitors";
+import { MAX_MONITORS, MONITOR_MOUNTS, MONITOR_SIZE_ORDER, getExternalMonitors } from "../constants/monitors";
 import { WALLPAPER_COUNT, MAX_VOLUME } from "../constants/apps";
 import type { DeskState, Point, Setup } from "../types";
 
@@ -30,12 +33,16 @@ export function getSetup(state: DeskState): Setup {
     const offsetOf = (itemId: string) => state.offsets[itemId] || { x: 0, y: 0 };
     return {
         desk: state.desk,
+        deskColor: state.deskColor,
+        deskSize: state.deskSize,
         keyboard: state.keyboard,
         items: state.items,
         // The laptop's screen is not listed: it comes with the laptop item.
         monitors: getExternalMonitors(state.monitors).map(monitor => ({
             size: monitor.size,
             on: monitor.on,
+            mount: monitor.mount,
+            rotated: monitor.rotated,
             offset: offsetOf(monitorItemId(monitor.id)),
         })),
         offsets: mapItems(offsetOf),
@@ -53,7 +60,12 @@ export function encodeSetup(setup: Setup) {
         o: ITEM_KEYS.map(key => [setup.offsets[key].x, setup.offsets[key].y]),
         m: setup.monitors.map(monitor => [
             MONITOR_SIZE_ORDER.indexOf(monitor.size), monitor.on ? 1 : 0, monitor.offset.x, monitor.offset.y,
+            MONITOR_MOUNTS.findIndex(mount => mount.id === monitor.mount), monitor.rotated ? 1 : 0,
         ]),
+        c: [
+            DESK_COLORS.findIndex(palette => palette.id === setup.deskColor),
+            DESK_SIZES.findIndex(option => option.id === setup.deskSize),
+        ],
         k: [
             KEYBOARD_TYPES.findIndex(type => type.id === setup.keyboard.type),
             KEYBOARD_LANGUAGES.findIndex(language => language.id === setup.keyboard.language),
@@ -81,9 +93,13 @@ export function decodeSetup(code: string): Setup | null {
     const offsets = toList(compact.o);
     const volume = toList(compact.s);
     const keyboard = toList(compact.k);
+    const look = toList(compact.c);
 
     return {
         desk: compact.d === 1 ? DESK_STANDING : DESK_NORMAL,
+        // Links made before the desk could be chosen get the desk everyone had then.
+        deskColor: DESK_COLORS[toLevel(look[0], DESK_COLORS.length - 1, -1)]?.id ?? DEFAULT_DESK_COLOR,
+        deskSize: DESK_SIZES[toLevel(look[1], DESK_SIZES.length - 1, -1)]?.id ?? DEFAULT_DESK_SIZE,
         // Links made before the keyboard could be chosen get the first of each.
         keyboard: {
             type: (KEYBOARD_TYPES[toLevel(keyboard[0], KEYBOARD_TYPES.length - 1, 0)]).id,
@@ -95,6 +111,8 @@ export function decodeSetup(code: string): Setup | null {
         monitors: toList(compact.m).slice(0, MAX_MONITORS).filter(Array.isArray).map(monitor => ({
             size: MONITOR_SIZE_ORDER[monitor[0]] || MONITOR_SIZE_ORDER[1],
             on: monitor[1] !== 0,
+            mount: MONITOR_MOUNTS[toLevel(monitor[4], MONITOR_MOUNTS.length - 1, 0)].id,
+            rotated: monitor[5] === 1,
             offset: toOffset([monitor[2], monitor[3]]),
         })),
         lampOn: compact.l !== 0,

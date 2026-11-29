@@ -4,9 +4,12 @@ import {
 import {
     APPS, APP_BUG_HUNT, APP_TYPE_RUSH, GAME_SECONDS, MAX_VOLUME, MUG_SIPS, WALLPAPER_COUNT, WORDS,
 } from "../constants/apps";
-import { DEFAULT_ITEMS, DESK_TYPES, ITEM_KEYS, mapItems, monitorItemId } from "../constants/desk";
+import {
+    CONNECTION_STYLES, DEFAULT_ITEMS, DESK_COLORS, DESK_SIZES, DESK_TYPES, ITEM_KEYS, NOTE_ITEM_ID, mapItems,
+    monitorItemId,
+} from "../constants/desk";
 import { KEYBOARD_LANGUAGES, KEYBOARD_TYPES } from "../constants/keyboard";
-import { LAPTOP_ID, MAX_MONITORS, MONITOR_SIZE_ORDER, getPadTravel } from "../constants/monitors";
+import { LAPTOP_ID, MAX_MONITORS, MONITOR_MOUNTS, MONITOR_SIZE_ORDER, getPadTravel } from "../constants/monitors";
 import { initialState } from "../reducers/index";
 import type {
     AppId, BugHuntState, DeskState, GameStatus, MonitorState, Point, Power, TypeRushState,
@@ -74,13 +77,15 @@ function toMonitors(value: unknown, hasLaptop: boolean): MonitorState[] {
             id,
             size: toOneOf(saved.size, MONITOR_SIZE_ORDER, "medium"),
             on: toBoolean(saved.on, true),
+            mount: toOneOf(saved.mount, MONITOR_MOUNTS.map(mount => mount.id), "stand"),
+            rotated: toBoolean(saved.rotated, false),
             ...place(saved),
         });
     });
 
     if (hasLaptop) {
         const saved = entries.find(entry => entry.id === LAPTOP_ID) ?? {};
-        monitors.push({ id: LAPTOP_ID, size: "laptop", on: true, ...place(saved) });
+        monitors.push({ id: LAPTOP_ID, size: "laptop", on: true, mount: "stand", rotated: false, ...place(saved) });
     }
 
     return monitors;
@@ -132,8 +137,8 @@ export function parseSavedState(json: string | null): DeskState | null {
     const saved = stored.state;
 
     const items = mapItems(key => toBoolean(toObject(saved.items)[key], DEFAULT_ITEMS[key]));
-    // No tower, no computer.
-    const power = items.tower ? toOneOf(saved.power, POWERS, POWER_OFF) : POWER_OFF;
+    // Without a tower or a laptop there is nothing that could be on.
+    const power = items.tower || items.laptop ? toOneOf(saved.power, POWERS, POWER_OFF) : POWER_OFF;
     const running = power === POWER_ON;
     // Apps only stay open while the computer is on.
     const monitors = toMonitors(saved.monitors, items.laptop)
@@ -142,7 +147,7 @@ export function parseSavedState(json: string | null): DeskState | null {
 
     const savedOffsets = toObject(saved.offsets);
     const offsets: Record<string, Point> = {};
-    [...ITEM_KEYS, ...monitors.map(monitor => monitorItemId(monitor.id))].forEach(itemId => {
+    [...ITEM_KEYS, NOTE_ITEM_ID, ...monitors.map(monitor => monitorItemId(monitor.id))].forEach(itemId => {
         // (The laptop is moved as the item "laptop"; an offset for its screen is never used.)
         if (isObject(savedOffsets[itemId])) {
             offsets[itemId] = toPoint(savedOffsets[itemId], -MAX_COORDINATE, MAX_COORDINATE, { x: 0, y: 0 });
@@ -152,6 +157,7 @@ export function parseSavedState(json: string | null): DeskState | null {
     const travel = getPadTravel(monitors.length);
     const volume = toObject(saved.volume);
     const keyboard = toObject(saved.keyboard);
+    const inspector = toObject(saved.inspector);
     const highestId = Math.max(0, ...monitors.map(monitor => monitor.id));
 
     return {
@@ -172,6 +178,8 @@ export function parseSavedState(json: string | null): DeskState | null {
         monitors,
         nextMonitorId: toInteger(saved.nextMonitorId, highestId + 1, 1000001, highestId + 1),
         desk: toOneOf(saved.desk, DESK_TYPES, initialState.desk),
+        deskColor: toOneOf(saved.deskColor, DESK_COLORS.map(palette => palette.id), initialState.deskColor),
+        deskSize: toOneOf(saved.deskSize, DESK_SIZES.map(option => option.id), initialState.deskSize),
         keyboard: {
             type: toOneOf(keyboard.type, KEYBOARD_TYPES.map(type => type.id), initialState.keyboard.type),
             language: toOneOf(keyboard.language, KEYBOARD_LANGUAGES.map(language => language.id), initialState.keyboard.language),
@@ -190,6 +198,10 @@ export function parseSavedState(json: string | null): DeskState | null {
         lampOn: toBoolean(saved.lampOn, true),
         coffee: toInteger(saved.coffee, 0, MUG_SIPS, MUG_SIPS),
         caffeine: toInteger(saved.caffeine, 0, 1000, 0),
+        inspector: {
+            connections: toOneOf(inspector.connections, CONNECTION_STYLES.map(style => style.id), initialState.inspector.connections),
+            log: toBoolean(inspector.log, initialState.inspector.log),
+        },
     };
 }
 

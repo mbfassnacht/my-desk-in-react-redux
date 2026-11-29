@@ -1,4 +1,5 @@
 import "styled-components";
+import type { DeskPalette } from "./js/constants/desk";
 
 // The desk tells every device what the room is like through the theme.
 declare module "styled-components" {
@@ -9,5 +10,8 @@ declare module "styled-components" {
         party: boolean;
         // A standing desk instead of a normal one.
         standing: boolean;
+        // The colours of the desk, and how wide its top is on the page.
+        desk: DeskPalette;
+        deskWidth: number;
     }
 }

@@ -69,6 +69,7 @@ export default function Lamp() {
     return (
         <Root
             $on={lampOn}
+            data-node="lamp"
             title={lampOn ? "Switch the lamp off" : "Switch the lamp on"}
             onClick={() => dispatch(toggleLamp())}
         >

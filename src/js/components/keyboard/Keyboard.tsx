@@ -217,7 +217,7 @@ export default function Keyboard() {
     }, [dispatch, values]);
 
     return (
-        <Case $type={type} data-keyboard data-keyboard-type={type} data-keyboard-language={language}>
+        <Case $type={type} data-node="keyboard" data-keyboard data-keyboard-type={type} data-keyboard-language={language}>
             {rows.map((row, rowIndex) => (
                 <Row key={rowIndex}>
                     {row.map(key => (

@@ -3,6 +3,7 @@ import { shallowEqual } from "react-redux";
 import styled, { css, keyframes } from "styled-components";
 import { POWER_OFF, POWER_ON } from "../../constants/power";
 import { JITTER_SIPS } from "../../constants/apps";
+import { displayNode } from "../../inspector/inspect";
 import { getCursor } from "../../selectors/monitors";
 import { useAppSelector } from "../../store/hooks";
 import Screen from "../screen/Screen";
@@ -64,6 +65,8 @@ const Frame = styled.div<{ $variant: Variant; $glowing: boolean }>`
 const Picture = styled.div<{ $visible: boolean }>`
     position: absolute;
     inset: 0;
+    /* Lets what is on the screen size itself to the screen (cqw units), whatever its size or rotation. */
+    container-type: inline-size;
     pointer-events: none;
     opacity: ${({ $visible }) => ($visible ? 1 : 0)};
 `;
@@ -167,6 +170,7 @@ export default function Display({ id, width, height, on, variant }: DisplayProps
             $variant={variant}
             $glowing={on && hasSignal}
             data-monitor-id={id}
+            data-node={displayNode(id)}
             data-on={on}
             style={{ width, height }}
         >

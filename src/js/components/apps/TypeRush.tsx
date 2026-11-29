@@ -8,9 +8,10 @@ const Word = styled.div`
     align-items: center;
     justify-content: center;
     height: 100%;
-    font-size: 30px;
+    /* Smaller on a narrow (upright) screen, so the longest word still fits. */
+    font-size: min(30px, 13cqw);
     font-weight: bold;
-    letter-spacing: 4px;
+    letter-spacing: min(4px, 1.5cqw);
     color: #a9b2a2;
 `;
 
