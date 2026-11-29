@@ -1,0 +1,51 @@
+import { MONITOR_SIZES, getPadTravel } from "../constants/monitors";
+import type { AppId, Cursor, DeskState, MonitorState } from "../types";
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+// The box around all screens, as they stand on the desk.
+export function getDesktopSize(monitors: MonitorState[]) {
+    return monitors.reduce((box, monitor) => {
+        const size = MONITOR_SIZES[monitor.size];
+        return {
+            width: Math.max(box.width, monitor.x + size.width),
+            height: Math.max(box.height, monitor.y + size.height),
+        };
+    }, { width: 0, height: 0 });
+}
+
+// Maps the mouse on its pad to a point on one of the screens. The pad covers
+// the box around all screens; a point that falls in a gap between screens
+// snaps to the nearest screen, so the cursor is always visible somewhere.
+// Returns null when there is no screen at all.
+export function getCursor(state: DeskState): Cursor | null {
+    const { monitors, mousePosition } = state;
+    const travel = getPadTravel(monitors.length);
+    const desktop = getDesktopSize(monitors);
+    const pointX = clamp(mousePosition.x / travel.x, 0, 1) * (desktop.width - 1);
+    const pointY = clamp(mousePosition.y / travel.y, 0, 1) * (desktop.height - 1);
+    let nearest: Cursor | null = null;
+    let nearestDistance = Infinity;
+
+    monitors.forEach(monitor => {
+        const size = MONITOR_SIZES[monitor.size];
+        const x = clamp(pointX, monitor.x, monitor.x + size.width - 1);
+        const y = clamp(pointY, monitor.y, monitor.y + size.height - 1);
+        const distance = (x - pointX) * (x - pointX) + (y - pointY) * (y - pointY);
+        if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearest = { monitorId: monitor.id, x: Math.round(x - monitor.x), y: Math.round(y - monitor.y) };
+        }
+    });
+
+    return nearest;
+}
+
+// The room is dark when there is a lamp and it is switched off.
+export function isRoomDark(state: DeskState) {
+    return state.items.lamp && !state.lampOn;
+}
+
+export function hasApp(state: DeskState, app: AppId) {
+    return state.monitors.some(monitor => monitor.app === app);
+}

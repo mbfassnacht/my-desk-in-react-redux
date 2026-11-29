@@ -1,23 +1,32 @@
 {
   "name": "my-desk-in-react-redux",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
+  "type": "module",
   "homepage": "https://maximobelen.com/my-desk-in-react-redux/",
+  "packageManager": "pnpm@10.7.0",
+  "scripts": {
+    "start": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
   "dependencies": {
-    "classnames": "^2.2.6",
-    "react": "^16.10.2",
-    "react-dom": "^16.10.2",
-    "react-draggable": "^4.1.0",
-    "react-redux": "^7.1.1",
-    "react-scripts": "0.9.5"
+    "@reduxjs/toolkit": "^2.15.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-draggable": "^4.7.2",
+    "react-redux": "^9.3.1",
+    "styled-components": "^6.7.0"
   },
   "devDependencies": {
-    "redux": "^4.0.4"
-  },
-  "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test --env=jsdom",
-    "eject": "react-scripts eject"
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,0 +1,468 @@
+import { describe, expect, it } from 'vitest';
+import rootReducer, { initialState } from './index';
+import type { Action } from '../actions/types';
+import type { DeskState } from '../types';
+import * as actions from '../actions/index';
+import { getCursor, isRoomDark } from '../selectors/monitors';
+import { getSetup, encodeSetup, decodeSetup, readSetupFromHash } from '../share/setup';
+import { DESK_NORMAL, DESK_STANDING } from '../constants/desk';
+import { parseSavedState, serializeState } from '../persistence/storage';
+import { getKeyRows } from '../constants/keyboard';
+import { LAPTOP_ID } from '../constants/monitors';
+import { POWER_OFF, POWER_BOOTING, POWER_ON, POWER_SHUTTING_DOWN, POWER_CRASHED } from '../constants/power';
+import { APP_NOTES, APP_BUG_HUNT, APP_TYPE_RUSH, APP_CAMERA, GAME_SECONDS } from '../constants/apps';
+import { KEY_DELETE, KEY_RETURN, KEY_SPACE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT } from '../constants/keys';
+
+const run = (state: DeskState, ...list: Action[]) => list.reduce(rootReducer, state);
+const booted = () => run(initialState, actions.pressPower(100000), actions.bootComplete());
+const type = (state: DeskState, text: string) => text.split('').reduce((s, key) => rootReducer(s, actions.keyPress(key)), state);
+
+it('boots, shuts down and switches off', () => {
+    let state = rootReducer(initialState, actions.pressPower(100000));
+    expect(state.power).toBe(POWER_BOOTING);
+    expect(state.sound.name).toBe('beep');
+    state = rootReducer(state, actions.bootComplete());
+    expect(state.power).toBe(POWER_ON);
+    expect(state.sound.name).toBe('chime');
+    state = rootReducer(state, actions.pressPower(200000));
+    expect(state.power).toBe(POWER_SHUTTING_DOWN);
+    state = rootReducer(state, actions.shutdownComplete());
+    expect(state.power).toBe(POWER_OFF);
+});
+
+it('ignores a late boot timer after a hard power off', () => {
+    const state = run(initialState, actions.pressPower(100000), actions.pressPower(110000), actions.bootComplete());
+    expect(state.power).toBe(POWER_OFF);
+});
+
+it('blue screens when the power button is mashed', () => {
+    let state = run(initialState, actions.pressPower(1000), actions.pressPower(1300), actions.pressPower(1600));
+    expect(state.power).toBe(POWER_CRASHED);
+    state = rootReducer(state, actions.pressPower(5000));
+    expect(state.power).toBe(POWER_OFF);
+    state = rootReducer(state, actions.pressPower(9000));
+    expect(state.power).toBe(POWER_BOOTING);
+});
+
+it('ignores keys and clicks while the computer is off', () => {
+    const state = run(initialState, actions.keyPress('A'), actions.mouseClick('left'), actions.openApp(APP_NOTES, 1));
+    expect(state).toEqual(initialState);
+});
+
+it('types into notes only while notes is open', () => {
+    let state = type(booted(), 'A');
+    expect(state.editorText).toBe('');
+    state = rootReducer(state, actions.openApp(APP_NOTES, 1));
+    state = type(state, 'HI' + KEY_SPACE + 'YOU' + KEY_RETURN + 'XY' + KEY_DELETE);
+    state = rootReducer(state, actions.keyPress(KEY_UP));
+    expect(state.editorText).toBe('HI YOU\nX');
+});
+
+it('keeps the note across a restart', () => {
+    let state = type(rootReducer(booted(), actions.openApp(APP_NOTES, 1)), 'HELLO');
+    state = run(state, actions.pressPower(300000), actions.shutdownComplete(), actions.pressPower(400000), actions.bootComplete());
+    expect(state.monitors[0].app).toBe(null);
+    expect(state.editorText).toBe('HELLO');
+});
+
+it('left click bumps the click id, right click cycles the wallpaper on the desktop', () => {
+    let state = rootReducer(booted(), actions.mouseClick('left'));
+    expect(state.click.id).toBe(1);
+    state = rootReducer(state, actions.mouseClick('right'));
+    expect(state.wallpaper).toBe(1);
+    expect(state.click.id).toBe(1);
+    state = run(state, actions.openApp(APP_NOTES, 1), actions.mouseClick('right'));
+    expect(state.wallpaper).toBe(1);
+});
+
+it('plays a round of bug hunt', () => {
+    let state = run(booted(), actions.openApp(APP_BUG_HUNT, 1), actions.startBugHunt());
+    expect(state.bugHunt.status).toBe('playing');
+    const firstBug = state.bugHunt.bug;
+    expect(firstBug.x).toBeGreaterThanOrEqual(0);
+    expect(firstBug.x).toBeLessThan(1);
+    state = rootReducer(state, actions.squashBug());
+    expect(state.bugHunt.score).toBe(1);
+    expect(state.bugHunt.bug).not.toEqual(firstBug);
+    for (let i = 0; i < GAME_SECONDS; i++) {
+        state = rootReducer(state, actions.gameTick());
+    }
+    expect(state.bugHunt.status).toBe('over');
+    expect(state.bugHunt.best).toBe(1);
+    expect(state.sound.name).toBe('gameover');
+    expect(rootReducer(state, actions.squashBug()).bugHunt.score).toBe(1);
+});
+
+it('plays a round of type rush', () => {
+    let state = run(booted(), actions.openApp(APP_TYPE_RUSH, 1), actions.keyPress(KEY_RETURN));
+    expect(state.typeRush.status).toBe('playing');
+    const word = state.typeRush.word;
+    const wrong = word[0] === 'Z' ? 'Q' : 'Z';
+    state = rootReducer(state, actions.keyPress(wrong));
+    expect(state.typeRush.typed).toBe('');
+    expect(state.sound.name).toBe('error');
+    state = type(state, word);
+    expect(state.typeRush.score).toBe(1);
+    expect(state.typeRush.word).not.toBe(word);
+    expect(state.typeRush.typed).toBe('');
+});
+
+it('wakes the screensaver without acting on the input', () => {
+    let state = run(booted(), actions.openApp(APP_NOTES, 1), actions.startScreensaver());
+    expect(state.screensaver).toBe(true);
+    state = rootReducer(state, actions.keyPress('A'));
+    expect(state.screensaver).toBe(false);
+    expect(state.editorText).toBe('');
+});
+
+it('does not start the screensaver over the camera or a running game', () => {
+    expect(run(booted(), actions.openApp(APP_CAMERA, 1), actions.startScreensaver()).screensaver).toBe(false);
+    expect(run(booted(), actions.openApp(APP_BUG_HUNT, 1), actions.startBugHunt(), actions.startScreensaver()).screensaver).toBe(false);
+});
+
+it('unlocks the easter eggs', () => {
+    let state = type(booted(), 'PARTY');
+    expect(state.partyMode).toBe(true);
+    state = type(state, 'PARTY');
+    expect(state.partyMode).toBe(false);
+    state = [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, 'B', 'A']
+        .reduce((s, key) => rootReducer(s, actions.keyPress(key)), state);
+    expect(state.barrelRolls).toBe(1);
+});
+
+it('turns the knobs, the lamp and the mug', () => {
+    let state = run(initialState, actions.turnKnob('left'), actions.turnKnob('left'), actions.toggleLamp());
+    expect(state.volume).toEqual({ left: 0, right: 2 });
+    expect(state.lampOn).toBe(false);
+    state = run(state, actions.sipCoffee(), actions.sipCoffee(), actions.sipCoffee());
+    expect(state.coffee).toBe(0);
+    expect(state.caffeine).toBe(3);
+    state = run(state, actions.sipCoffee(), actions.caffeineWoreOff());
+    expect(state.coffee).toBe(3);
+    expect(state.caffeine).toBe(0);
+});
+
+describe('screens', () => {
+    const twoScreens = () => rootReducer(booted(), actions.addMonitor());
+
+    it('adds up to three screens and removes them again', () => {
+        let state = run(initialState, actions.addMonitor(), actions.addMonitor(), actions.addMonitor());
+        expect(state.monitors.map(monitor => monitor.id)).toEqual([1, 2, 3]);
+        expect(state.monitors[1].on).toBe(true);
+        state = run(state, actions.moveItem('monitor-2', { x: 5, y: 5 }), actions.removeMonitor(1), actions.removeMonitor(2));
+        expect(state.monitors.map(monitor => monitor.id)).toEqual([3]);
+        expect(state.monitors[0].x).toBe(0);
+        expect(state.offsets).toEqual({});
+        expect(rootReducer(state, actions.addMonitor()).monitors[1].id).toBe(4);
+    });
+
+    it('resizes and switches a single screen', () => {
+        const state = run(twoScreens(), actions.resizeMonitor(2, 'large'), actions.resizeMonitor(2, 'huge' as never), actions.toggleMonitor(2));
+        expect(state.monitors[1].size).toBe('large');
+        expect(state.monitors[1].on).toBe(false);
+        expect(state.monitors[0].size).toBe('medium');
+    });
+
+    it('moves the cursor across screens the way they are arranged', () => {
+        let state = twoScreens();
+        expect(getCursor(state)?.monitorId).toBe(1);
+        state = rootReducer(state, actions.moveMouse({ x: 270, y: 50 }));
+        expect(getCursor(state)?.monitorId).toBe(2);
+        // Put the second screen on the left instead.
+        state = rootReducer(state, actions.layoutMonitors({ 1: { x: 500, y: 0 }, 2: { x: 0, y: 0 } }));
+        expect(getCursor(state)?.monitorId).toBe(1);
+        // Stack them: the bottom of the pad is now the lower screen.
+        state = rootReducer(state, actions.layoutMonitors({ 1: { x: 0, y: 0 }, 2: { x: 0, y: 300 } }));
+        expect(getCursor(rootReducer(state, actions.moveMouse({ x: 10, y: 125 })))?.monitorId).toBe(2);
+        expect(getCursor(rootReducer(state, actions.moveMouse({ x: 10, y: 5 })))?.monitorId).toBe(1);
+    });
+
+    it('snaps the cursor to the nearest screen when it falls in a gap', () => {
+        const state = run(twoScreens(), actions.layoutMonitors({ 1: { x: 0, y: 0 }, 2: { x: 600, y: 0 } }), actions.moveMouse({ x: 120, y: 50 }));
+        const cursor = getCursor(state);
+        expect(cursor).toEqual({ monitorId: 1, x: 379, y: 77 });
+    });
+
+    it('runs a different app on each screen and types into the one under the cursor', () => {
+        let state = run(twoScreens(), actions.openApp(APP_NOTES, 1), actions.openApp(APP_TYPE_RUSH, 2));
+        state = type(state, 'HI');
+        expect(state.editorText).toBe('HI');
+        state = rootReducer(state, actions.moveMouse({ x: 270, y: 50 }));
+        state = type(state, 'X' + KEY_RETURN);
+        expect(state.editorText).toBe('HI');
+        expect(state.typeRush.status).toBe('playing');
+    });
+
+    it('stops a game when its screen is removed, and keeps the mouse on the smaller pad', () => {
+        let state = run(twoScreens(), actions.openApp(APP_BUG_HUNT, 2), actions.startBugHunt(), actions.moveMouse({ x: 270, y: 130 }));
+        expect(state.bugHunt.status).toBe('playing');
+        state = rootReducer(state, actions.removeMonitor(2));
+        expect(state.bugHunt.status).toBe('idle');
+        expect(state.mousePosition).toEqual({ x: 190, y: 100 });
+    });
+
+    it('keeps a game running while another screen still shows it', () => {
+        let state = run(twoScreens(), actions.openApp(APP_BUG_HUNT, 1), actions.openApp(APP_BUG_HUNT, 2), actions.startBugHunt());
+        state = rootReducer(state, actions.closeApp(1));
+        expect(state.bugHunt.status).toBe('playing');
+        state = rootReducer(state, actions.closeApp(2));
+        expect(state.bugHunt.status).toBe('idle');
+    });
+});
+
+describe('desk setup', () => {
+    it('works without any screen', () => {
+        let state = run(booted(), actions.removeMonitor(1));
+        expect(state.monitors).toEqual([]);
+        expect(getCursor(state)).toBe(null);
+        state = run(state, actions.keyPress('A'), actions.mouseClick('left'), actions.mouseClick('right'), actions.moveMouse({ x: 5, y: 5 }));
+        expect(state.power).toBe(POWER_ON);
+        state = rootReducer(state, actions.addMonitor());
+        expect(state.monitors[0]).toEqual({ id: 2, size: 'medium', on: true, app: null, x: 0, y: 0 });
+        expect(getCursor(state)?.monitorId).toBe(2);
+    });
+
+    it('adds and removes items, and unplugs the computer with the tower', () => {
+        let state = run(booted(), actions.openApp(APP_BUG_HUNT, 1), actions.startBugHunt(), actions.toggleItem('mug'), actions.toggleItem('nonsense' as never));
+        expect(state.items.mug).toBe(false);
+        expect(state.power).toBe(POWER_ON);
+        state = rootReducer(state, actions.toggleItem('tower'));
+        expect(state.power).toBe(POWER_OFF);
+        expect(state.bugHunt.status).toBe('idle');
+        expect(rootReducer(state, actions.pressPower(900000)).power).toBe(POWER_OFF);
+        state = run(state, actions.toggleItem('tower'), actions.pressPower(900000));
+        expect(state.power).toBe(POWER_BOOTING);
+    });
+
+    it('is only dark when there is a lamp and it is off', () => {
+        let state = rootReducer(initialState, actions.toggleLamp());
+        expect(isRoomDark(state)).toBe(true);
+        expect(isRoomDark(rootReducer(state, actions.toggleItem('lamp')))).toBe(false);
+    });
+
+    it('switches desks and remembers where items were dragged', () => {
+        let state = run(initialState, actions.setDesk(DESK_STANDING), actions.setDesk('floating' as never), actions.moveItem('mug', { x: 40, y: -10 }));
+        expect(state.desk).toBe(DESK_STANDING);
+        expect(state.offsets.mug).toEqual({ x: 40, y: -10 });
+        expect(rootReducer(state, actions.resetArrangement()).offsets).toEqual({});
+    });
+
+    it('rebuilds the same desk from a share link', () => {
+        const original = run(
+            booted(),
+            actions.setDesk(DESK_STANDING), actions.addMonitor(), actions.resizeMonitor(2, 'large'), actions.toggleMonitor(1),
+            actions.toggleItem('mug'), actions.toggleItem('speakerLeft'), actions.toggleLamp(), actions.turnKnob('right'),
+            actions.mouseClick('right'), actions.moveItem('tower', { x: -120, y: 33 }), actions.moveItem('monitor-2', { x: 10, y: 200 })
+        );
+        const code = encodeSetup(getSetup(original));
+        expect(code).toMatch(/^[A-Za-z0-9_-]+$/);
+        const loaded = rootReducer(initialState, actions.loadSetup(readSetupFromHash('#desk=' + code)!));
+        expect(getSetup(loaded)).toEqual(getSetup(original));
+        expect(loaded.power).toBe(POWER_OFF);
+        expect(loaded.monitors.map(monitor => monitor.id)).toEqual([1, 2]);
+        expect(loaded.nextMonitorId).toBe(3);
+    });
+
+    it('rejects or repairs links that are not valid', () => {
+        expect(decodeSetup('not base64 !!')).toBe(null);
+        expect(decodeSetup(btoa('[1,2]'))).toBe(null);
+        expect(decodeSetup(btoa(JSON.stringify({ v: 99 })))).toBe(null);
+        expect(readSetupFromHash('#other=abc')).toBe(null);
+        const hostile = decodeSetup(btoa(JSON.stringify({
+            v: 1, d: 'x', i: 'nope', o: [[1e99, 'a'], null],
+            m: [[9, 1, null, {}], 'x', [0, 0, 5, 5], [1, 1, 0, 0], [2, 1, 0, 0]], l: 0, w: 77, s: [-1, 2.5],
+        })));
+        expect(hostile).not.toBe(null);
+        if (!hostile) {
+            return;
+        }
+        expect(hostile.desk).toBe(DESK_NORMAL);
+        expect(hostile.items.tower).toBe(true);
+        expect(hostile.offsets.tower).toEqual({ x: 5000, y: 0 });
+        expect(hostile.offsets.mug).toEqual({ x: 0, y: 0 });
+        expect(hostile.monitors).toEqual([
+            { size: 'medium', on: true, offset: { x: 0, y: 0 } },
+            { size: 'small', on: false, offset: { x: 5, y: 5 } },
+        ]);
+        expect(hostile.wallpaper).toBe(0);
+        expect(hostile.volume).toEqual({ left: 2, right: 2 });
+        const state = rootReducer(initialState, actions.loadSetup(hostile));
+        expect(state.monitors.length).toBe(2);
+    });
+});
+
+describe('remembering the desk', () => {
+    const busy = () => {
+        let state = run(
+            booted(),
+            actions.addMonitor(), actions.resizeMonitor(2, 'large'), actions.setDesk(DESK_STANDING),
+            actions.toggleItem('mug'), actions.moveItem('tower', { x: -30, y: 12 }), actions.moveItem('monitor-2', { x: 5, y: 80 }),
+            actions.openApp(APP_NOTES, 1), actions.openApp(APP_BUG_HUNT, 2), actions.startBugHunt(), actions.squashBug(),
+            actions.gameTick(), actions.toggleLamp(), actions.turnKnob('left'), actions.sipCoffee()
+        );
+        state = type(state, 'REMEMBER ME');
+        return rootReducer(state, actions.moveMouse({ x: 33, y: 44 }));
+    };
+
+    it('brings back everything that was on the desk', () => {
+        const before = busy();
+        const after = rootReducer(initialState, actions.restoreState(parseSavedState(serializeState(before))!));
+        // Everything except what only matters in the moment.
+        const lasting = (state: DeskState) => ({ ...state, powerPresses: [], click: { id: 0 }, keyHistory: [], sound: { id: 0, name: null } });
+        expect(lasting(after)).toEqual(lasting(before));
+        expect(after.power).toBe(POWER_ON);
+        expect(after.editorText).toBe('REMEMBER ME');
+        expect(after.bugHunt).toEqual(before.bugHunt);
+        expect(after.bugHunt.status).toBe('playing');
+    });
+
+    it('ignores storage that is not a saved desk', () => {
+        expect(parseSavedState(null)).toBe(null);
+        expect(parseSavedState('')).toBe(null);
+        expect(parseSavedState('{broken')).toBe(null);
+        expect(parseSavedState('[1]')).toBe(null);
+        expect(parseSavedState(JSON.stringify({ version: 99, state: {} }))).toBe(null);
+    });
+
+    it('repairs damaged or outdated values instead of breaking the desk', () => {
+        const repaired = parseSavedState(JSON.stringify({ version: 1, state: {
+            power: 'on', seed: 'x', mousePosition: { x: 9999, y: -5 },
+            monitors: [{ id: 1, size: 'huge', on: 'yes', app: 'virus', x: null, y: 1e99 }, { id: 1 }, 'nope', { id: 2 }, { id: 3 }, { id: 4 }],
+            nextMonitorId: 1, desk: 'floating', items: { mug: 'no', lamp: false }, offsets: { tower: { x: 1e9, y: 'a' }, evil: { x: 1, y: 1 }, mug: 5 },
+            wallpaper: 12, editorText: 42, partyMode: 'yes', bugHunt: { status: 'playing', timeLeft: 10, bug: { x: 7, y: -1 } },
+            typeRush: { status: 'playing', timeLeft: 5, word: 'HACKED', best: 4 }, volume: { left: 9 }, coffee: -3, caffeine: 'lots',
+        } }));
+        expect(repaired).not.toBe(null);
+        if (!repaired) {
+            return;
+        }
+        expect(repaired.monitors).toEqual([
+            { id: 1, size: 'medium', on: true, app: null, x: 0, y: 10000 },
+            { id: 2, size: 'medium', on: true, app: null, x: 0, y: 0 },
+            { id: 3, size: 'medium', on: true, app: null, x: 0, y: 0 },
+        ]);
+        expect(repaired.nextMonitorId).toBe(4);
+        expect(repaired.mousePosition).toEqual({ x: 350, y: 0 });
+        expect(repaired.desk).toBe(DESK_NORMAL);
+        expect(repaired.items.mug).toBe(true);
+        expect(repaired.items.lamp).toBe(false);
+        expect(repaired.offsets).toEqual({ tower: { x: 10000, y: 0 } });
+        expect(repaired.wallpaper).toBe(3);
+        expect(repaired.editorText).toBe('');
+        expect(repaired.partyMode).toBe(false);
+        // No screen shows the games, so they cannot be running.
+        expect(repaired.bugHunt.status).toBe('idle');
+        expect(repaired.typeRush).toEqual({ status: 'idle', score: 0, best: 4, timeLeft: 0, word: '', typed: '' });
+        expect(repaired.volume).toEqual({ left: 3, right: 2 });
+        expect(repaired.coffee).toBe(0);
+        expect(repaired.caffeine).toBe(0);
+        // The repaired state is one the reducer can work with.
+        expect(getCursor(run(repaired, actions.keyPress('A'), actions.mouseClick('left')))).not.toBe(null);
+    });
+
+    it('switches the computer off when the tower is gone, and closes apps unless it is on', () => {
+        const noTower = parseSavedState(serializeState({ ...busy(), items: { ...busy().items, tower: false } }));
+        expect(noTower?.power).toBe(POWER_OFF);
+        expect(noTower?.monitors.map(monitor => monitor.app)).toEqual([null, null]);
+        expect(noTower?.bugHunt.status).toBe('idle');
+        expect(noTower?.editorText).toBe('REMEMBER ME');
+    });
+
+    it('starts over on request', () => {
+        const state = rootReducer(busy(), actions.resetDesk());
+        expect({ ...state, sound: initialState.sound }).toEqual(initialState);
+    });
+});
+
+describe('keyboard and laptop', () => {
+    it('changes the type and the language of the keyboard separately', () => {
+        let state = run(initialState, actions.setKeyboard({ type: 'retro' }), actions.setKeyboard({ language: 'de' }));
+        expect(state.keyboard).toEqual({ type: 'retro', language: 'de' });
+        state = rootReducer(state, actions.setKeyboard({ type: 'steam' as never, language: 'xx' as never }));
+        expect(state.keyboard).toEqual({ type: 'retro', language: 'de' });
+    });
+
+    it('gives every language its own keys, all of them distinct', () => {
+        const keys = (language: Parameters<typeof getKeyRows>[0]) => getKeyRows(language).flat();
+        expect(keys('de').map(key => key.value)).toEqual(expect.arrayContaining(['Z', 'Ü', 'Ö', 'Ä', 'ß']));
+        expect(keys('fr')[11].value + keys('fr')[12].value).toBe('AZ');
+        expect(keys('es').map(key => key.value)).toContain('Ñ');
+        expect(keys('de').find(key => key.accent === 'delete')?.label).toBe('löschen');
+        (['en', 'de', 'fr', 'es'] as const).forEach(language => {
+            const values = keys(language).map(key => key.value);
+            expect(new Set(values).size).toBe(values.length);
+            // The easter eggs must stay typeable.
+            expect(values).toEqual(expect.arrayContaining(['P', 'A', 'R', 'T', 'Y', 'B']));
+        });
+    });
+
+    it('types the extra letters of a language into the note', () => {
+        const state = type(run(booted(), actions.openApp(APP_NOTES, 1)), 'GRÜßE');
+        expect(state.editorText).toBe('GRÜßE');
+    });
+
+    it('adds the laptop as one more screen, next to up to three monitors', () => {
+        let state = run(booted(), actions.addMonitor(), actions.addMonitor(), actions.toggleItem('laptop'), actions.addMonitor());
+        expect(state.monitors.map(monitor => monitor.id)).toEqual([1, 2, 3, LAPTOP_ID]);
+        expect(state.monitors[3]).toEqual(expect.objectContaining({ size: 'laptop', on: true, app: null }));
+        // Its screen cannot be handled like a monitor.
+        state = run(state, actions.removeMonitor(LAPTOP_ID), actions.resizeMonitor(LAPTOP_ID, 'large'), actions.toggleMonitor(LAPTOP_ID), actions.resizeMonitor(1, 'laptop'));
+        expect(state.monitors[3]).toEqual(expect.objectContaining({ id: LAPTOP_ID, size: 'laptop', on: true }));
+        expect(state.monitors[0].size).toBe('medium');
+        // It runs apps like any other screen, and takes them with it when it goes.
+        state = run(state, actions.openApp(APP_BUG_HUNT, LAPTOP_ID), actions.startBugHunt());
+        expect(state.bugHunt.status).toBe('playing');
+        state = rootReducer(state, actions.toggleItem('laptop'));
+        expect(state.items.laptop).toBe(false);
+        expect(state.monitors.map(monitor => monitor.id)).toEqual([1, 2, 3]);
+        expect(state.bugHunt.status).toBe('idle');
+    });
+
+    it('can be the only screen', () => {
+        const state = run(booted(), actions.removeMonitor(1), actions.toggleItem('laptop'), actions.toggleItem('laptopStand'));
+        expect(state.items.laptopStand).toBe(true);
+        expect(getCursor(state)?.monitorId).toBe(LAPTOP_ID);
+    });
+
+    it('shares and remembers the keyboard and the laptop', () => {
+        const original = run(
+            booted(), actions.setKeyboard({ type: 'slim', language: 'fr' }), actions.toggleItem('laptop'),
+            actions.toggleItem('laptopStand'), actions.moveItem('laptop', { x: 12, y: -8 }), actions.openApp(APP_NOTES, LAPTOP_ID)
+        );
+        const linked = rootReducer(initialState, actions.loadSetup(readSetupFromHash('#desk=' + encodeSetup(getSetup(original)))!));
+        expect(getSetup(linked)).toEqual(getSetup(original));
+        expect(linked.monitors.map(monitor => monitor.id)).toEqual([1, LAPTOP_ID]);
+        expect(linked.nextMonitorId).toBe(2);
+
+        const remembered = parseSavedState(serializeState(original));
+        expect(remembered?.keyboard).toEqual({ type: 'slim', language: 'fr' });
+        expect(remembered?.monitors).toEqual(original.monitors);
+        expect(remembered?.offsets.laptop).toEqual({ x: 12, y: -8 });
+    });
+
+    it('reads links and saved desks from before the keyboard and the laptop existed', () => {
+        const oldLink = decodeSetup(btoa(JSON.stringify({ v: 1, d: 0, i: [1, 1, 1, 1, 1, 1, 1, 1], o: [], m: [[1, 1, 0, 0]], l: 1, w: 0, s: [2, 2] })));
+        expect(oldLink?.keyboard).toEqual({ type: 'mechanical', language: 'en' });
+        expect(oldLink?.items.laptop).toBe(false);
+        expect(oldLink?.items.mug).toBe(true);
+
+        const saved = JSON.parse(serializeState(booted()));
+        delete saved.state.keyboard;
+        delete saved.state.items.laptop;
+        delete saved.state.items.laptopStand;
+        const oldSave = parseSavedState(JSON.stringify(saved));
+        expect(oldSave?.keyboard).toEqual({ type: 'mechanical', language: 'en' });
+        expect(oldSave?.items.laptop).toBe(false);
+        expect(oldSave?.monitors.map(monitor => monitor.id)).toEqual([1]);
+    });
+
+    it('keeps the laptop and its screen in step when reading a saved desk', () => {
+        const saved = JSON.parse(serializeState(run(booted(), actions.toggleItem('laptop'))));
+        saved.state.monitors = saved.state.monitors.filter((monitor: { id: number }) => monitor.id !== LAPTOP_ID);
+        expect(parseSavedState(JSON.stringify(saved))?.monitors.map(monitor => monitor.id)).toEqual([1, LAPTOP_ID]);
+
+        const orphan = JSON.parse(serializeState(run(booted(), actions.toggleItem('laptop'))));
+        orphan.state.items.laptop = false;
+        expect(parseSavedState(JSON.stringify(orphan))?.monitors.map(monitor => monitor.id)).toEqual([1]);
+    });
+});
